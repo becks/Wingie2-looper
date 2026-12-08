@@ -37,6 +37,20 @@ static const GeneralSettingEntry kGeneralSettings[kDirtyCount] = {
   {"mode_cycle", kSettingUInt, kDirtyModeCycle, "%s is saved, value is 0x%05lx.\n", &mode_cycle},
   {"left_keys", kSettingUChar, kDirtyLeftKeyTarget, "%s is saved, value is %d.\n", &keyTarget[0]},
   {"right_keys", kSettingUChar, kDirtyRightKeyTarget, "%s is saved, value is %d.\n", &keyTarget[1]},
+  {"l_env_on", kSettingFloat, kDirtyLeftEnvOn, "%s is saved, value is %.4f\n", &envSettings[0][0]},
+  {"l_env_att", kSettingFloat, kDirtyLeftEnvAttack, "%s is saved, value is %.4f\n", &envSettings[0][1]},
+  {"l_env_dec", kSettingFloat, kDirtyLeftEnvDecay, "%s is saved, value is %.4f\n", &envSettings[0][2]},
+  {"l_env_sus", kSettingFloat, kDirtyLeftEnvSustain, "%s is saved, value is %.4f\n", &envSettings[0][3]},
+  {"l_env_rel", kSettingFloat, kDirtyLeftEnvRelease, "%s is saved, value is %.4f\n", &envSettings[0][4]},
+  {"l_env_trg", kSettingFloat, kDirtyLeftEnvTrigger, "%s is saved, value is %.4f\n", &envSettings[0][5]},
+  {"l_env_thr", kSettingFloat, kDirtyLeftEnvThreshold, "%s is saved, value is %.4f\n", &envSettings[0][6]},
+  {"r_env_on", kSettingFloat, kDirtyRightEnvOn, "%s is saved, value is %.4f\n", &envSettings[1][0]},
+  {"r_env_att", kSettingFloat, kDirtyRightEnvAttack, "%s is saved, value is %.4f\n", &envSettings[1][1]},
+  {"r_env_dec", kSettingFloat, kDirtyRightEnvDecay, "%s is saved, value is %.4f\n", &envSettings[1][2]},
+  {"r_env_sus", kSettingFloat, kDirtyRightEnvSustain, "%s is saved, value is %.4f\n", &envSettings[1][3]},
+  {"r_env_rel", kSettingFloat, kDirtyRightEnvRelease, "%s is saved, value is %.4f\n", &envSettings[1][4]},
+  {"r_env_trg", kSettingFloat, kDirtyRightEnvTrigger, "%s is saved, value is %.4f\n", &envSettings[1][5]},
+  {"r_env_thr", kSettingFloat, kDirtyRightEnvThreshold, "%s is saved, value is %.4f\n", &envSettings[1][6]},
 };
 
 bool save_general_preferences(Preferences &store) {

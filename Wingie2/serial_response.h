@@ -16,6 +16,7 @@
 
 #include "config_profiles.h"
 #include "master_dynamics.h"
+#include "resonator_env.h"
 #include "serial_config_protocol.h"
 
 namespace wingie_serial {
@@ -98,7 +99,7 @@ struct ControlCountsSnapshot {
 static const size_t kLoopWaveBuckets = 384;
 static const size_t kLoopNotesPage = 48;
 // Level entries (input L/R, output L/R) per loop_status frame.
-static const size_t kLoopLevelEntries = 40;
+static const size_t kLoopLevelEntries = 36;  // ~13 arrive per 150 ms poll
 
 // One side of a loop_status frame: audio loop, note loop and panel state.
 struct LoopSideSnapshot {
@@ -133,6 +134,10 @@ struct LoopSideSnapshot {
   float filterResonance;  // 0-1
   int filterTarget;  // what the filter shapes: 0 the whole side, 1 the loop only
   int keyTarget;  // what the note keys play: 0 resonator, 1 loop, 2 both
+  int random;  // random playhead: 0 off, 1 trigger, 2 timed
+  int randomMs;  // timed jump interval, ms
+  bool randomDirection;  // random jumps also pick the direction
+  bool flipped;  // playing the set direction reversed after a random jump
 };
 
 struct LoopStatusSnapshot {
@@ -238,11 +243,54 @@ inline void appendSettingsLimits(JsonResponse &response) {
       static_cast<float>(wingie_config::kModeCycleMin), static_cast<float>(wingie_config::kModeCycleMax));
 }
 
+// get_env: each side's resonator envelope plus the limits ([min,max,step] by
+// name, as in get_settings, which has no room left in one frame).
+struct EnvSnapshot {
+  float values[2][wingie_env::kFieldCount];  // left, right; fields in wingie_env::Field order
+};
+
+inline void encodeEnv(JsonResponse &response, uint32_t id, const EnvSnapshot &snapshot) {
+  response.append("{\"v\":1,\"id\":%lu,\"ok\":true,\"op\":\"get_env\"", static_cast<unsigned long>(id));
+  for (int ch = 0; ch < 2; ch++) {
+    response.append(",\"%s\":{", ch ? "right" : "left");
+    for (int field = 0; field < wingie_env::kFieldCount; field++)
+      response.append("%s\"%s\":%g", field ? "," : "", wingie_env::kSpecs[field].name,
+                      snapshot.values[ch][field]);
+    response.append("}");
+  }
+  response.append(",\"limits\":{");
+  for (int field = 0; field < wingie_env::kFieldCount; field++) {
+    const wingie_env::Spec &spec = wingie_env::kSpecs[field];
+    response.append("%s\"%s\":[%g,%g,%g]", field ? "," : "", spec.name, spec.min, spec.max, spec.step);
+  }
+  response.append("}}");
+}
+
+// env_level, polled by the Loop Monitor: per side [input peak dBFS since the last
+// read (-120 for silence), input above the threshold, gate open (both since the
+// last read), envelope level 0-1 now].
+struct EnvMeter {
+  float inputDb;
+  bool inputAbove;
+  bool gate;
+  float level;
+};
+
+inline void encodeEnvLevel(JsonResponse &response, uint32_t id, const EnvMeter meters[2]) {
+  response.append("{\"v\":1,\"id\":%lu,\"ok\":true,\"op\":\"env_level\",\"e\":[", static_cast<unsigned long>(id));
+  for (int ch = 0; ch < 2; ch++) {
+    const EnvMeter &meter = meters[ch];
+    response.append("%s[%.1f,%d,%d,%.3f]", ch ? "," : "", meter.inputDb, meter.inputAbove ? 1 : 0,
+                    meter.gate ? 1 : 0, meter.level);
+  }
+  response.append("]}");
+}
+
 inline void encodeHello(JsonResponse &response, uint32_t id, const char *firmware) {
   response.append("{\"v\":1,\"id\":%lu,\"ok\":true,\"op\":\"hello\","
                   "\"device\":\"Wingie2\","
                   "\"firmware\":\"%s\","
-                  "\"capabilities\":[\"settings\",\"ratio_mode\",\"cave_config\",\"mpe\",\"speed_steps\",\"speed_modes\",\"resonator_modes\",\"looper_routing\",\"looper_state\",\"looper_level\",\"looper_window\",\"side_filter\",\"key_target\",\"gate_modes\",\"looper_reverse\",\"filter_target\",\"master_dynamics\"],"
+                  "\"capabilities\":[\"settings\",\"ratio_mode\",\"cave_config\",\"mpe\",\"speed_steps\",\"speed_modes\",\"resonator_modes\",\"looper_routing\",\"looper_state\",\"looper_level\",\"looper_window\",\"side_filter\",\"key_target\",\"gate_modes\",\"looper_reverse\",\"filter_target\",\"master_dynamics\",\"resonator_env\"],"
                   "\"config_schema\":6,\"transport\":{\"baud\":115200,\"max_frame\":%u}}",
                   static_cast<unsigned long>(id), firmware,
                   static_cast<unsigned>(kMaxFrameBytes));
@@ -360,6 +408,8 @@ inline void encodeControlCounts(JsonResponse &response, uint32_t id,
 // x: [mix, decay, volume] as the DSP currently has them, then the side's pan
 // f: side output filter [type, cutoff Hz, resonance, target (0 all, 1 loop only)]
 // kt: what the note keys play (0 resonator, 1 loop, 2 both)
+// r: random playhead [mode (0 off, 1 trigger, 2 timed), timed interval ms, random direction,
+//    flipped (playing against the set direction)]
 // md: master low cut Hz (0 off), compressor threshold dB, ratio (1 off), makeup dB, attack ms, release ms,
 // mono bass Hz (0 off)
 // lv: input L, input R, output L, output R peak entries since the last frame, hex
@@ -375,7 +425,7 @@ inline void encodeLoopStatus(JsonResponse &response, uint32_t id, const LoopStat
   for (int ch = 0; ch < 2; ch++) {
     const LoopSideSnapshot &side = snapshot.side[ch];
     response.append("%s{\"a\":[%d,%lu,%lu,%lu,%.3f,%.3f,%d,%.3f,%d,%d,%d,%.4f,%.4f],\"n\":[%d,%u,%lu,%lu,%lu],"
-                    "\"m\":%d,\"o\":%d,\"p\":%d,\"k\":%u,\"x\":[%.3f,%.3f,%.3f,%.3f],\"f\":[%d,%.0f,%.2f,%d],\"kt\":%d}",
+                    "\"m\":%d,\"o\":%d,\"p\":%d,\"k\":%u,\"x\":[%.3f,%.3f,%.3f,%.3f],\"f\":[%d,%.0f,%.2f,%d],\"kt\":%d,\"r\":[%d,%d,%d,%d]}",
                     ch ? "," : "", side.audioState, static_cast<unsigned long>(side.length),
                     static_cast<unsigned long>(side.position), static_cast<unsigned long>(side.capacity),
                     side.speed, side.level, side.reverse ? 1 : 0, side.retention, side.speedMode,
@@ -384,7 +434,8 @@ inline void encodeLoopStatus(JsonResponse &response, uint32_t id, const LoopStat
                     static_cast<unsigned long>(side.notesPositionMs),
                     static_cast<unsigned long>(side.notesRevision), side.mode, side.octave, side.note,
                     static_cast<unsigned>(side.keys), side.mix, side.decay, side.volume, side.pan,
-                    side.filterType, side.filterCutoff, side.filterResonance, side.filterTarget, side.keyTarget);
+                    side.filterType, side.filterCutoff, side.filterResonance, side.filterTarget, side.keyTarget,
+                    side.random, side.randomMs, side.randomDirection ? 1 : 0, side.flipped ? 1 : 0);
   }
   response.append("],\"md\":[%d,%d,%d,%d,%d,%d,%d]", snapshot.master.lowCut, snapshot.master.threshold,
                   snapshot.master.ratio, snapshot.master.makeup, snapshot.master.attack, snapshot.master.release,

@@ -5,7 +5,7 @@ declare author      "Dave Seidel";
 declare license     "BSD";
 declare copyright   "(c)Meng Qi 2020";
 declare date        "2020-09-30";
-declare editDate    "2026-07-14";
+declare editDate    "2026-11-26";
 
 //-----------------------------------------------
 // Wingie
@@ -117,6 +117,14 @@ pan_gain_l(p) = cos(p * ma.PI / 2) : si.smoo;
 pan_gain_r(p) = sin(p * ma.PI / 2) : si.smoo;
 pan_sides(s0, s1) = s0 * pan_gain_l(pan0) + s1 * pan_gain_l(pan1),
                     s0 * pan_gain_r(pan0) + s1 * pan_gain_r(pan1);
+
+// Resonator envelope: each side's wet gain, set once per audio block by the
+// C++ wrapper (resonator_env.h, run from looper_dsp.h: an ADSR opened by the
+// keys and notes that play the side, 1 while it is off) and smoothed here to
+// the sample rate. The short top-level names keep the MapUI keys small.
+env_gain(n) = hslider("eg%n", 1, 0, 1, 0.000001) : si.smooth(ba.tau2pole(0.0015));
+env0 = env_gain(0);
+env1 = env_gain(1);
 
 mode0 = hslider("mode0", 0, 0, 1, 1);
 mode1 = hslider("mode1", 0, 0, 1, 1);
@@ -237,7 +245,7 @@ process = _,_
                _,
                _
                 : ef.cubicnl(0.01, 0), ef.cubicnl(0.01, 0), _, _
-                    : _ * vol_wet0 * post_clip_gain, _ * vol_wet1 * post_clip_gain, _ * vol_dry0, _ * vol_dry1
+                    : _ * vol_wet0 * post_clip_gain * env0, _ * vol_wet1 * post_clip_gain * env1, _ * vol_dry0, _ * vol_dry1
                 //:> co.limiter_1176_R4_mono, co.limiter_1176_R4_mono
                 //:> aa.cubic1, aa.cubic1
                         :> pan_sides

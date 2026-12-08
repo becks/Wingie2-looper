@@ -35,6 +35,7 @@
 #include "resonator_modes.h"
 #include "speed_steps.h"
 #include "key_target.h"
+#include "resonator_env.h"
 #include "side_filter.h"
 #include "serial_config_protocol.h"
 #include "tap_sequence.h"
@@ -340,6 +341,8 @@ float frequencies[NUM_NOTES+6];
 //
 float pre_clip_gain, post_clip_gain, left_thresh, right_thresh;
 float pan[2] = {wingie_config::kDefaultPan[0], wingie_config::kDefaultPan[1]};  // post-resonator pan per side
+// Resonator envelope per side (resonator_env.h), in wingie_env::Field order; saved.
+float envSettings[2][wingie_env::kFieldCount];
 bool save_routine_flag = false, stuff_saved = false, dirty[kDirtyCount], tuning_preferences_dirty = false;
 volatile bool preferences_save_requested = false;
 byte led_flash_color = 0, led_blink = 0, led_blink_color = ledColor[POLY_MODE];
@@ -514,6 +517,26 @@ void set_pan(byte ch, float value) {
   pan[ch] = value;
   dsp.setParamValue(ch ? "pan1" : "pan0", value);
   dirty[kDirtyLeftPan + ch] = true;
+}
+
+// Resonator envelope: the side's ADSR on the wet output (resonator_env.h, run per
+// block by the looper wrapper), set from the config page and saved with the
+// general settings.
+static_assert(kDirtyRightEnvOn == kDirtyLeftEnvOn + wingie_env::kFieldCount &&
+              kDirtyRightEnvTrigger == kDirtyRightEnvOn + wingie_env::kTrigger &&
+              kDirtyRightEnvThreshold == kDirtyRightEnvOn + wingie_env::kThreshold,
+              "envelope dirty flags follow wingie_env::Field per side");
+void set_env_param(byte ch, int field, float value) {
+  if (fabsf(envSettings[ch][field] - value) <= 0.00001f) return;
+  envSettings[ch][field] = value;
+  dsp.setResonatorEnv(ch, field, value);
+  dirty[kDirtyLeftEnvOn + ch * wingie_env::kFieldCount + field] = true;
+}
+
+// Keys and notes open the looper gate and the resonator envelope together.
+void gate_note(byte ch, uint8_t source, bool on) {
+  dsp.looperGateNote(ch, source, on);
+  dsp.resonatorEnvNote(ch, source, on);
 }
 
 // What the note keys play: from the config page, MIDI CC 95 or norns; saved.

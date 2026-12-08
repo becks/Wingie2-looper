@@ -136,7 +136,7 @@ void noteLoopRecordKey(byte ch, byte keyIndex) {
 void playRecordedKey(byte ch, byte keyIndex) {
   if (Mode[ch] != CAVE_MODE) {
     noteLoopGate[ch] = true;
-    dsp.looperGateNote(ch, wingie_loop::kGateNoteLoop, true);
+    gate_note(ch, wingie_loop::kGateNoteLoop, true);
   }
   play_panel_key_on_loop(ch, keyIndex);
   if (!keys_play_resonator(ch)) return;
@@ -270,6 +270,9 @@ void control(void *pvParameters) {
     prefs.putUChar("right_keys", wingie_keys::kResonator);
     prefs.putFloat("left_pan", wingie_config::kDefaultPan[0]);
     prefs.putFloat("right_pan", wingie_config::kDefaultPan[1]);
+    for (int ch = 0; ch < 2; ch++)
+      for (int field = 0; field < wingie_env::kFieldCount; field++)
+        prefs.putFloat(wingie_env::kSpecs[field].prefKey[ch], wingie_env::kSpecs[field].defaultValue);
     prefs.putBool("unq_caves_store", false);
     for (int ch = 0; ch < 2; ch++) {
       for (int cave = 0; cave < 3; cave++) {
@@ -346,6 +349,19 @@ void control(void *pvParameters) {
     dsp.setParamValue(ch ? "pan1" : "pan0", pan[ch]);
   }
   Serial.printf("pan = %.2f / %.2f\n", pan[0], pan[1]);
+
+  for (int ch = 0; ch < 2; ch++) {
+    for (int field = 0; field < wingie_env::kFieldCount; field++) {
+      const wingie_env::Spec &spec = wingie_env::kSpecs[field];
+      envSettings[ch][field] = wingie_env::sanitize(field, prefs.getFloat(spec.prefKey[ch], spec.defaultValue));
+      dsp.setResonatorEnv(ch, field, envSettings[ch][field]);
+    }
+    Serial.printf("%s env on=%d a=%.3f d=%.3f s=%.2f r=%.3f t=%d th=%d\n", ch ? "right" : "left",
+                  envSettings[ch][wingie_env::kOn] > 0.5f, envSettings[ch][wingie_env::kAttack],
+                  envSettings[ch][wingie_env::kDecay], envSettings[ch][wingie_env::kSustain],
+                  envSettings[ch][wingie_env::kRelease], (int)envSettings[ch][wingie_env::kTrigger],
+                  (int)envSettings[ch][wingie_env::kThreshold]);
+  }
 
   for (int ch = 0; ch < 2; ch++) {
     for (int cave = 0; cave < 3; cave++) {
@@ -849,7 +865,7 @@ void control(void *pvParameters) {
                 // Cave keys edit mutes, so they leave the looper gate alone.
                 if (Mode[ch] != CAVE_MODE) {
                   looperGateKeys[ch] |= 1 << i;
-                  dsp.looperGateNote(ch, wingie_loop::kGatePanel, true);
+                  gate_note(ch, wingie_loop::kGatePanel, true);
                 }
 
                 // Keys play the loop, the resonator or both (key_target.h).
@@ -920,7 +936,7 @@ void control(void *pvParameters) {
               if (i == 4) looperClearArmed[ch] = false;
               if (looperGateKeys[ch] & (1 << i)) {
                 looperGateKeys[ch] &= ~(1 << i);
-                if (!looperGateKeys[ch]) dsp.looperGateNote(ch, wingie_loop::kGatePanel, false);
+                if (!looperGateKeys[ch]) gate_note(ch, wingie_loop::kGatePanel, false);
               }
               if (i == 9) noteLoopClearArmed[ch] = false;
               if (!allKeys[ch]) firstPress[ch] = true;
@@ -1033,7 +1049,7 @@ void control(void *pvParameters) {
       // Replayed keys have no releases: the gate stays open while the sequence plays.
       if (noteLoopGate[ch] && noteLoop[ch].state() != wingie_loop::NoteLoop::kPlaying) {
         noteLoopGate[ch] = false;
-        dsp.looperGateNote(ch, wingie_loop::kGateNoteLoop, false);
+        gate_note(ch, wingie_loop::kGateNoteLoop, false);
       }
     }
 
@@ -1085,6 +1101,8 @@ void control(void *pvParameters) {
           trigged[ch] = true;
           uint8_t nextNote;
           if (tapSequence[ch].advance(nextNote)) {
+            // Each step also moves a random-trigger loop playhead (not the gate).
+            dsp.looperRandomKick(ch);
             note[ch] = nextNote;
             set_channel_note(ch, note[ch] + BASE_NOTE + oct[ch] * 12 + (ch ? 12 : 0));
             if (!ch) dsp.setParamValue("/Wingie/left/mode_changed", 1);

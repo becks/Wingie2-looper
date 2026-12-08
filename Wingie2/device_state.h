@@ -51,6 +51,21 @@ enum SettingsDirtyIndex {
   kDirtyModeCycle,
   kDirtyLeftKeyTarget,
   kDirtyRightKeyTarget,
+  // Resonator envelope, left then right, in wingie_env::Field order.
+  kDirtyLeftEnvOn,
+  kDirtyLeftEnvAttack,
+  kDirtyLeftEnvDecay,
+  kDirtyLeftEnvSustain,
+  kDirtyLeftEnvRelease,
+  kDirtyLeftEnvTrigger,
+  kDirtyLeftEnvThreshold,
+  kDirtyRightEnvOn,
+  kDirtyRightEnvAttack,
+  kDirtyRightEnvDecay,
+  kDirtyRightEnvSustain,
+  kDirtyRightEnvRelease,
+  kDirtyRightEnvTrigger,
+  kDirtyRightEnvThreshold,
   kDirtyCount
 };
 

@@ -192,6 +192,7 @@ void clear_mpe_mono_assignment(byte ch) {
 void reset_mpe_assignments(byte ch) {
   mpe_state.clearVoiceOwnership(ch);
   clear_mpe_mono_assignment(ch);
+  clear_mpe_env_notes(ch);
 }
 
 void refresh_mono_pitch(byte ch) {
@@ -227,6 +228,7 @@ void reset_mpe_performance(uint16_t channelMask) {
       conventionalPitchBend[ch] = 0.0f;
     }
     if (channelMask & wingie_mpe::channelBit(mpeMonoState[ch].channel)) clear_mpe_mono_assignment(ch);
+    if (channelMask) clear_mpe_env_notes(ch);
     if (serial_config_ready) refresh_side_pitch(ch);
     reset_voice_expressions(ch);
   }
@@ -260,11 +262,34 @@ int8_t mpe_note_side() {
   return side;
 }
 
+// MPE notes held on each side (by pitch), for the resonator envelope only.
+uint32_t mpeEnvNotes[2][4] = {};
+
+void mpe_env_note(byte ch, byte pitch, bool on) {
+  uint32_t &word = mpeEnvNotes[ch][(pitch >> 5) & 3];
+  const uint32_t bit = 1u << (pitch & 31);
+  if (on) {
+    word |= bit;
+    dsp.resonatorEnvNote(ch, wingie_env::kSourceMpe, true);
+    return;
+  }
+  if (!(word & bit)) return;
+  word &= ~bit;
+  const uint32_t *notes = mpeEnvNotes[ch];
+  if (!(notes[0] | notes[1] | notes[2] | notes[3])) dsp.resonatorEnvNote(ch, wingie_env::kSourceMpe, false);
+}
+
+void clear_mpe_env_notes(byte ch) {
+  memset(mpeEnvNotes[ch], 0, sizeof(mpeEnvNotes[ch]));
+  dsp.resonatorEnvNote(ch, wingie_env::kSourceMpe, false);
+}
+
 bool handle_mpe_note_on(byte channel, byte pitch) {
   if (mpe_state.zoneForChannel(channel) != wingie_mpe::kLowerZone) return false;
   const int8_t side = mpe_note_side();
   if (side < 0) return true;
   const byte ch = static_cast<byte>(side);
+  mpe_env_note(ch, pitch, true);
   if (Mode[ch] == POLY_MODE || Mode[ch] == RATIO_MODE) {
     const int voice = mpe_state.allocateVoice(ch, channel, pitch);
     if (voice >= 0) {
@@ -283,6 +308,8 @@ bool handle_mpe_note_on(byte channel, byte pitch) {
 
 bool handle_mpe_note_off(byte channel, byte pitch) {
   if (mpe_state.zoneForChannel(channel) != wingie_mpe::kLowerZone) return false;
+  // Released whatever voice owns it (a stolen or replaced note has none).
+  for (byte ch = 0; ch < 2; ch++) mpe_env_note(ch, pitch, false);
   // ownership 记录 (channel,note)->(side,voice)，Note Off 需在两侧查找归属。
   for (byte ch = 0; ch < 2; ch++) {
     if (Mode[ch] == POLY_MODE || Mode[ch] == RATIO_MODE) {

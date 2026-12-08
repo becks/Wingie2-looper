@@ -5,6 +5,7 @@
 #include "speed_steps.h"
 #include "side_filter.h"
 #include "mono_bass.h"
+#include "resonator_env.h"
 #include <atomic>
 #include <Arduino.h>
 #include "esp_heap_caps.h"
@@ -36,6 +37,12 @@ class LooperDSP : public decorator_dsp {
   // Gate sources holding it open (wingie_loop::GateSource bits) and a pending restart, per side.
   std::atomic<uint8_t> gateSources_[2] {{0}, {0}};
   std::atomic<bool> retrigger_[2] {{false}, {false}};
+  // A Tap Sequencer step: moves a random-trigger playhead, leaves the gate alone.
+  std::atomic<bool> randomKick_[2] {{false}, {false}};
+  // Random playhead (dual_looper.h RandomMode) and the timed interval in ms.
+  std::atomic<int> randomMode_[2] {{wingie_loop::kRandomOff}, {wingie_loop::kRandomOff}};
+  std::atomic<float> randomMs_[2] {{wingie_loop::kRandomMsDefault}, {wingie_loop::kRandomMsDefault}};
+  std::atomic<bool> randomDirection_[2] {{false}, {false}};
   // Playback window per side, shares of the recording; reset by a new recording or clear.
   std::atomic<float> windowStart_[2] {{0}, {0}}, windowEnd_[2] {{1}, {1}};
   // Output filter per side (output channel 0 = A/left, 1 = B/right), after the
@@ -51,6 +58,22 @@ class LooperDSP : public decorator_dsp {
   wingie_master::MonoBass monoBass_;
   std::atomic<int> monoBassHz_ {0};
   float feedback_[2][64] = {};
+  // Resonator envelope per side: settings (wingie_env::Field order) from the
+  // control task, recomputed into per-block steps when they change; gate
+  // sources and a pending note-on from the keys and notes. Each block's level
+  // goes to the Faust egN control (envZone_), which smooths it and scales the wet.
+  std::atomic<float> envValues_[2][wingie_env::kFieldCount];
+  std::atomic<bool> envChanged_[2] {{true}, {true}};
+  std::atomic<uint8_t> envSources_[2] {{0}, {0}};
+  std::atomic<bool> envRetrigger_[2] {{false}, {false}};
+  wingie_env::Coefficients envCoefficients_[2];
+  wingie_env::Envelope env_[2];
+  FAUSTFLOAT* envZone_[2] = {nullptr, nullptr};
+  wingie_env::InputDetector detector_[2];
+  // For env_level: the detector's highest level and whether the input and the gate
+  // were open since the last read, and the envelope level now (audio task writes).
+  std::atomic<float> envInputPeak_[2] {{0}, {0}}, envLevel_[2] {{0}, {0}};
+  std::atomic<bool> envInputSeen_[2] {{false}, {false}}, envGateSeen_[2] {{false}, {false}};
   wingie_loop::LevelMeter meter_;
   static constexpr uint32_t kCaps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
 #if LOOPER_PROFILE
@@ -80,7 +103,11 @@ class LooperDSP : public decorator_dsp {
     }
   }
 public:
-  explicit LooperDSP(dsp* inner) : decorator_dsp(inner) {}
+  explicit LooperDSP(dsp* inner) : decorator_dsp(inner) {
+    for (int ch = 0; ch < 2; ++ch)
+      for (int field = 0; field < wingie_env::kFieldCount; ++field)
+        envValues_[ch][field].store(wingie_env::kSpecs[field].defaultValue);
+  }
   ~LooperDSP() { while (chunkCount_) releaseLastPair(); }
   bool allocate() {
     if (chunkCount_) return true;
@@ -145,6 +172,10 @@ public:
     out.gate = gateMode_[ch].load();
     out.start = windowStart_[ch].load();
     out.end = windowEnd_[ch].load();
+    out.random = randomMode_[ch].load();
+    out.randomMs = randomMs_[ch].load();
+    out.randomDirection = randomDirection_[ch].load();
+    out.flipped = loop.flipped();
     out.filterType = filterType_[ch].load();
     out.filterCutoff = filterCutoff_[ch].load();
     out.filterResonance = filterResonance_[ch].load();
@@ -199,11 +230,47 @@ public:
     if (ch >= 0 && ch < 2 && mode >= wingie_loop::kGateOff && mode < wingie_loop::kGateModeCount)
       gateMode_[ch].store(mode);
   }
+  // Random playhead: mode (RandomMode) and the timed interval (ms, clamped).
+  void setRandomMode(int ch, int mode) {
+    if (ch >= 0 && ch < 2 && mode >= wingie_loop::kRandomOff && mode < wingie_loop::kRandomModeCount)
+      randomMode_[ch].store(mode);
+  }
+  void setRandomDirection(int ch, bool on) { if (ch >= 0 && ch < 2) randomDirection_[ch].store(on); }
+  void randomKick(int ch) { if (ch >= 0 && ch < 2) randomKick_[ch].store(true); }
+  void setRandomMs(int ch, float ms) {
+    if (ch < 0 || ch > 1 || !(ms == ms)) return;
+    randomMs_[ch].store(std::max(wingie_loop::kRandomMsMin, std::min(wingie_loop::kRandomMsMax, ms)));
+  }
   // Playback window edge (0 start, 1 end) as a share of the recording, 0-1.
   void setWindow(int ch, int edge, float value) {
     if (ch < 0 || ch > 1 || !(value == value)) return;
     value = std::max(0.0f, std::min(1.0f, value));
     (edge ? windowEnd_ : windowStart_)[ch].store(value);
+  }
+  // Faust egN controls the envelope writes, found by the Wingie2 constructor.
+  void setEnvZones(FAUSTFLOAT* left, FAUSTFLOAT* right) { envZone_[0] = left; envZone_[1] = right; }
+  void setEnv(int ch, int field, float value) {
+    if (ch < 0 || ch > 1 || field < 0 || field >= wingie_env::kFieldCount) return;
+    envValues_[ch][field].store(wingie_env::sanitize(field, value));
+    envChanged_[ch].store(true);
+  }
+  // Envelope meter for env_level; the peak and the open flags restart at each read.
+  void envMeter(int ch, float& inputPeak, bool& inputAbove, bool& gate, float& level) {
+    if (ch < 0 || ch > 1) return;
+    inputPeak = envInputPeak_[ch].exchange(0.0f);
+    inputAbove = envInputSeen_[ch].exchange(false);
+    gate = envGateSeen_[ch].exchange(false);
+    level = envLevel_[ch].load();
+  }
+  // A key or note opens (and retriggers) or releases the side's envelope gate.
+  void envNote(int ch, uint8_t source, bool on) {
+    if (ch < 0 || ch > 1) return;
+    if (on) {
+      envSources_[ch].fetch_or(source);
+      envRetrigger_[ch].store(true);
+    } else {
+      envSources_[ch].fetch_and((uint8_t)~source);
+    }
   }
   // A gate source opens (and restarts the loop) or releases the side's gate.
   void gateNote(int ch, uint8_t source, bool on) {
@@ -313,6 +380,32 @@ private:
   // resonator, dry signal and loops (a side whose filter is on the loop only filters
   // inside processLoop instead); mono bass last, on the final stereo output (all
   // included in the profile's total).
+  // Runs just before the Faust compute, on what is about to enter the resonators:
+  // the codec input, or a loop placed before the resonator (with the live input
+  // when it is kept), so a recorded hit reopens the envelope on every pass.
+  void runEnvelopes(int count, FAUSTFLOAT** inputs) {
+    const float rate = (float)getSampleRate();
+    const float blockSeconds = count / (rate > 0 ? rate : 44100.0f);
+    for (int ch = 0; ch < 2; ++ch) {
+      if (!envZone_[ch]) continue;
+      if (envChanged_[ch].exchange(false)) {
+        float values[wingie_env::kFieldCount];
+        for (int field = 0; field < wingie_env::kFieldCount; ++field) values[field] = envValues_[ch][field].load();
+        envCoefficients_[ch] = wingie_env::coefficientsFor(values, blockSeconds);
+      }
+      // Measured whatever the trigger, so the monitor can show it (before the Faust
+      // volume); it opens the gate only with Input or Both.
+      float peak = 0.0f;
+      for (int i = 0; i < count; ++i) peak = std::max(peak, fabsf(inputs[ch][i]));
+      const bool inputAbove = detector_[ch].process(envCoefficients_[ch], peak);
+      *envZone_[ch] = env_[ch].processSources(envCoefficients_[ch], envSources_[ch].load() != 0,
+                                              envRetrigger_[ch].exchange(false), inputAbove);
+      if (detector_[ch].level() > envInputPeak_[ch].load()) envInputPeak_[ch].store(detector_[ch].level());
+      if (inputAbove) envInputSeen_[ch].store(true);
+      if (env_[ch].gateOpen()) envGateSeen_[ch].store(true);
+      envLevel_[ch].store(env_[ch].level());
+    }
+  }
   void computeBlock(int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs) {
     bool filterLoop[2];
     for (int ch = 0; ch < 2; ++ch)
@@ -328,13 +421,17 @@ private:
     bool reverse[2], post[2];
     int mode[2];
     const bool liveInput = liveInput_.load();
+    const float sampleRate = (float)getSampleRate();
+    const float rate = sampleRate > 0 ? sampleRate : 44100.0f;
     for (int ch=0; ch<2; ++ch) {
       int command = command_[ch].exchange(-1);
       if (command == 1 || command == 4) { windowStart_[ch].store(0); windowEnd_[ch].store(1); }
       loop_[ch].setWindow(windowStart_[ch].load(), windowEnd_[ch].load());
       if (command >= 0) loop_[ch].command(command);
       speed[ch]=std::max(wingie_loop::kSpeedMin, std::min(wingie_loop::kEngineSpeedMax, speed_[ch].load()));
-      reverse[ch]=reverse_[ch].load();
+      loop_[ch].setRandomDirection(randomDirection_[ch].load());
+      // Random direction plays the set direction reversed after a flipped jump.
+      reverse[ch]=reverse_[ch].load() != loop_[ch].flipped();
       mode[ch]=speedMode_[ch].load();
       level[ch]=level_[ch].load();
       retention[ch]=retention_[ch].load(); cross[ch]=cross_[ch].load();
@@ -342,10 +439,13 @@ private:
       post[ch] = post_[ch].load();
       loop_[ch].setPost(post[ch]);
       loop_[ch].setGate(gateMode_[ch].load(), gateSources_[ch].load() != 0);
+      loop_[ch].setRandom(randomMode_[ch].load(), (int32_t)(randomMs_[ch].load() * 0.001f * rate));
       if (retrigger_[ch].exchange(false)) loop_[ch].retrigger();
+      if (randomKick_[ch].exchange(false)) loop_[ch].randomTrigger();
     }
     bool active[2] = {loop_[0].active(), loop_[1].active()};
     if (!active[0] && !active[1]) {
+      runEnvelopes(count, inputs);
       fDSP->compute(count, inputs, outputs);
       return;
     }
@@ -368,6 +468,7 @@ private:
 #if LOOPER_PROFILE
       profBlockLoop_ += xthal_get_ccount() - loopStart;
 #endif
+      runEnvelopes(n, in);
       fDSP->compute(n,in,out);
 #if LOOPER_PROFILE
       loopStart = xthal_get_ccount();
