@@ -27,6 +27,16 @@ enum FilterTarget : int { kFilterAll = 0, kFilterLoop = 1, kFilterTargetCount = 
 inline int filterTargetFromCC(int value) { return value >= 64 ? kFilterLoop : kFilterAll; }
 inline const char* filterTargetName(int target) { return target == kFilterLoop ? "loop" : "all"; }
 
+// Random playhead: off; trigger (each key or note that plays the side jumps to a random
+// point of the window, with the gate's fade); timed (jumps on its own every interval).
+// Jumps happen during playback only, so recordings and overdubs stay put.
+enum RandomMode { kRandomOff = 0, kRandomTrigger = 1, kRandomTimed = 2, kRandomModeCount = 3 };
+static constexpr float kRandomMsMin = 20, kRandomMsMax = 5000, kRandomMsDefault = 250;
+inline const char* randomModeName(int mode) {
+  static const char* const names[kRandomModeCount] = {"off", "trigger", "timed"};
+  return mode >= 0 && mode < kRandomModeCount ? names[mode] : "?";
+}
+
 inline int gateModeFromCC(int value) {
   if (value < 0) value = 0;
   if (value > 127) value = 127;
@@ -42,6 +52,10 @@ struct LoopView {
   bool post = false;
   int gate = kGateOff;  // GateMode
   float start = 0, end = 1;  // playback window, shares of the length
+  int random = kRandomOff;  // RandomMode
+  bool randomDirection = false;  // each random jump also picks forward or reverse
+  bool flipped = false;  // the last random jump reversed the set direction
+  float randomMs = kRandomMsDefault;  // timed jump interval
   // Side output filter (kept here so one view carries all per-side looper state).
   int filterType = 0;
   float filterCutoff = 1000, filterResonance = 0;
@@ -182,6 +196,22 @@ private:
   static constexpr float kGateRate = 0.05f, kGateFloor = 0.01f;
   int gateMode_ = kGateOff;
   bool gateOpen_ = false, restart_ = false, shotDone_ = true;
+  // Random playhead (RandomMode): a pending jump uses the restart fade and lands on a
+  // random frame of the window. The timed mode counts audio samples between jumps.
+  int randomMode_ = kRandomOff;
+  int32_t randomInterval_ = 11025, randomCountdown_ = 11025;
+  bool scatter_ = false;
+  // Random direction: each random jump also flips a coin for the direction; the caller
+  // plays the set direction reversed while flipped_ (from the next block on).
+  bool randomDirection_ = false, flipped_ = false;
+  uint32_t rng_ = 0x9E3779B9u;
+  uint32_t nextRandom() {
+    rng_ ^= rng_ << 13;
+    rng_ ^= rng_ >> 17;
+    rng_ ^= rng_ << 5;
+    return rng_;
+  }
+  size_t randomFrame(size_t length) { return (size_t)(((uint64_t)nextRandom() * length) >> 32); }
   float gate_ = 1;
   // Decoded neighbours of the current frame; they change only every ~9 samples.
   static constexpr size_t kNoCache = ~size_t(0);
@@ -243,8 +273,8 @@ private:
   template <bool kReverse, bool kGrains>
   void processBlock(const float* input, float* output, int n, float step, float level,
                     float retention, const float* feedback, float cross, float pitch) {
-    bool restart = restart_;
-    restart_ = false;
+    bool restart = restart_, scatter = scatter_;
+    restart_ = scatter_ = false;
     float* const wet = wet_;
     if (!capacity_ || state_ == 0) {
       for (int k = 0; k < n; ++k) output[k] = input[k];
@@ -286,8 +316,19 @@ private:
     const bool held = gateMode_ == kGateTrigger || gateOpen_;
     bool shotDone = shotDone_;
     float gateTarget = gating && (!held || (shot && shotDone)) ? 0.0f : 1.0f;
-    // A window jump fades out like a gate restart, in every state.
-    restart = (restart && gating) || jump_;
+    // Timed random jumps count down while playing; one comes due at most per block.
+    if (randomMode_ == kRandomTimed && state_ == 2) {
+      randomCountdown_ -= n;
+      if (randomCountdown_ <= 0) {
+        scatter = true;
+        randomCountdown_ += randomInterval_;
+        if (randomCountdown_ <= 0) randomCountdown_ = randomInterval_;
+      }
+    }
+    scatter = scatter && state_ == 2 && randomMode_ != kRandomOff;
+    // A window jump fades out like a gate restart, in every state; so does a random jump.
+    const bool gateRestart = restart && gating;
+    restart = gateRestart || jump_ || scatter;
     bool jumpReady = false;
     float gate = gate_;
     // Grains need room for two of them inside the loop.
@@ -406,13 +447,21 @@ private:
         // Silent now: the next block enters the new window; stay silent until then.
         jumpReady = true;
       } else if (restart && !jumpReady && gate < kGateFloor) {
-        // Silent now: jump to the loop start (the end in reverse) and re-place the grains.
+        // Silent now: jump to the loop start (the end in reverse), or a random frame,
+        // and re-place the grains.
         restart = false;
-        position = kReverse ? length - 1 : 0;
-        fraction = kReverse ? 0.9999f : 0;
+        if (scatter) {
+          position = randomFrame(length);
+          fraction = 0;
+          if (randomDirection_) flipped_ = (nextRandom() >> 16) & 1;
+        } else {
+          position = kReverse ? length - 1 : 0;
+          fraction = kReverse ? 0.9999f : 0;
+        }
+        scatter = false;
         cached = kNoCache;
         // A new shot starts here.
-        if (shot) { shotDone = false; gateTarget = held ? 1.0f : 0.0f; }
+        if (shot && gateRestart) { shotDone = false; gateTarget = held ? 1.0f : 0.0f; }
         if (grains) {
           grain = 0;
           place(head0, position, fraction, 0, lengthFx);
@@ -421,7 +470,9 @@ private:
         }
       }
     }
-    restart_ = restart && !jumpReady;
+    const bool pending = restart && !jumpReady;
+    restart_ = pending && gateRestart;
+    scatter_ = pending && scatter;
     shotDone_ = shotDone;
     jumpReady_ = jumpReady;
     position_ = position;
@@ -491,8 +542,35 @@ public:
     gateMode_ = mode;
     gateOpen_ = open;
   }
-  // Audio task only: in gate mode, restart playback from the loop start.
-  void retrigger() { restart_ = true; }
+  // Audio task only: a key or note. In gate mode it restarts playback from the loop
+  // start; with the random trigger mode it jumps to a random point instead (gate or not).
+  void retrigger() {
+    restart_ = true;
+    randomTrigger();
+  }
+  // Audio task only: a step that should move a random-trigger playhead without
+  // touching the gate (the Tap Sequencer advancing on the input).
+  void randomTrigger() {
+    if (randomMode_ == kRandomTrigger) scatter_ = true;
+  }
+  // Audio task only: random playhead mode (RandomMode) and the timed interval in audio
+  // samples. Entering the timed mode, or changing its interval, restarts the count.
+  void setRandom(int mode, int32_t intervalSamples) {
+    if (mode < kRandomOff || mode >= kRandomModeCount) mode = kRandomOff;
+    if (intervalSamples < 1) intervalSamples = 1;
+    if (mode != randomMode_ || intervalSamples != randomInterval_) randomCountdown_ = intervalSamples;
+    if (mode == kRandomOff) scatter_ = false;
+    randomMode_ = mode;
+    randomInterval_ = intervalSamples;
+  }
+  int randomMode() const { return randomMode_; }
+  // Audio task only: random direction on or off; off plays the set direction again.
+  void setRandomDirection(bool on) {
+    randomDirection_ = on;
+    if (!on) flipped_ = false;
+  }
+  // Whether the caller should play the set direction reversed (random direction).
+  bool flipped() const { return flipped_; }
   // Audio task only: the playback window as shares of the recording (0-1); it is
   // applied at the next block, at least kMinSpan frames long.
   void setWindow(float start, float end) {
@@ -501,7 +579,7 @@ public:
   }
   void command(int value) {
     if (!capacity_) return;
-    restart_ = false;
+    restart_ = scatter_ = false;
     cachedIndex_ = kNoCache;
     headsPlaced_ = false;
     jump_ = jumpReady_ = false;

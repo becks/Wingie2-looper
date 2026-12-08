@@ -1,3 +1,4 @@
+#include <string>
 #include "Wingie2/dual_looper.h"
 #include <algorithm>
 #include <cassert>
@@ -443,6 +444,103 @@ int main() {
     float again[16];
     split.process(in, again, 16, 1.0f / wingie_loop::Loop::rateDivision(), 1, 1, nullptr, 0);
     assert(again[0] - (-.1f) > .05f);
+  }
+  // Random playhead: trigger jumps on keys (gate on or off), timed jumps on its own,
+  // both with the restart fade and only during playback.
+  {
+    using wingie_loop::kRandomOff;
+    using wingie_loop::kRandomTrigger;
+    using wingie_loop::kRandomTimed;
+    std::vector<uint8_t> buf(2000);
+    wingie_loop::Loop r;
+    r.attach(buf.data(), buf.size());
+    r.command(1);
+    for (int i = 0; i < 2000 * 9; ++i) r.process(0.5f, 1, 1, 1, 0);
+    assert(r.state() == 2 && r.length() == 2000);
+    // Counts position jumps (more than a few frames) and the largest output step.
+    auto run = [&](int samples, int& jumps, float& biggest) {
+      size_t before = r.position();
+      float previous = r.process(0, 1, 1, 1, 0);
+      jumps = 0;
+      biggest = 0;
+      for (int i = 0; i < samples; ++i) {
+        float x = r.process(0, 1, 1, 1, 0);
+        biggest = std::max(biggest, std::abs(x - previous));
+        previous = x;
+        size_t now = r.position();
+        size_t forward = (now + 2000 - before) % 2000;
+        if (forward > 3) jumps++;
+        before = now;
+      }
+    };
+    int jumps;
+    float biggest;
+    // Off: a key with the gate off leaves the playhead alone.
+    r.setRandom(kRandomOff, 1000);
+    r.retrigger();
+    run(2000, jumps, biggest);
+    assert(jumps == 0);
+    // Trigger, gate off: each key lands somewhere else, without a click.
+    r.setRandom(kRandomTrigger, 1000);
+    size_t landed[8];
+    for (int t = 0; t < 8; ++t) {
+      r.retrigger();
+      run(400, jumps, biggest);
+      assert(jumps == 1 && biggest < .05f);
+      landed[t] = r.position();
+    }
+    int distinct = 0;
+    for (int t = 0; t < 8; ++t) {
+      bool seen = false;
+      for (int u = 0; u < t; ++u) seen = seen || (landed[u] / 100 == landed[t] / 100);
+      distinct += !seen;
+    }
+    assert(distinct >= 4);
+    // Trigger with the gate in hold mode also lands at random, not at the start.
+    r.setGate(wingie_loop::kGateHold, true);
+    int away = 0;
+    for (int t = 0; t < 4; ++t) {
+      r.retrigger();
+      run(400, jumps, biggest);
+      away += r.position() > 100;
+    }
+    assert(away >= 2);
+    r.setGate(wingie_loop::kGateOff, false);
+    // A Tap Sequencer step moves it too, without restarting a gate.
+    r.randomTrigger();
+    run(400, jumps, biggest);
+    assert(jumps == 1 && biggest < .05f);
+    r.setRandom(kRandomOff, 1000);
+    r.randomTrigger();
+    run(400, jumps, biggest);
+    assert(jumps == 0);
+    r.setRandom(kRandomTrigger, 1000);
+    // Timed: about one jump per interval, clickless; none without keys in off mode.
+    r.setRandom(kRandomTimed, 2000);
+    run(20000, jumps, biggest);
+    assert(jumps >= 8 && jumps <= 11 && biggest < .05f);
+    // Random direction: jumps flip a coin for the direction; off plays the set one again.
+    r.setRandomDirection(true);
+    int flips = 0;
+    for (int t = 0; t < 16; ++t) {
+      r.setRandom(kRandomTrigger, 2000);
+      r.randomTrigger();
+      run(400, jumps, biggest);
+      flips += r.flipped();
+    }
+    assert(flips >= 3 && flips <= 13);
+    r.setRandomDirection(false);
+    assert(!r.flipped());
+    r.setRandom(kRandomTimed, 2000);
+    // Overdub and a stopped loop never jump.
+    r.command(3);
+    run(10000, jumps, biggest);
+    assert(jumps == 0);
+    r.command(2);
+    r.setRandom(kRandomOff, 2000);
+    run(10000, jumps, biggest);
+    assert(jumps == 0);
+    assert(std::string(wingie_loop::randomModeName(kRandomTimed)) == "timed");
   }
   assert(wingie_loop::filterTargetFromCC(0) == wingie_loop::kFilterAll);
   assert(wingie_loop::filterTargetFromCC(63) == wingie_loop::kFilterAll);

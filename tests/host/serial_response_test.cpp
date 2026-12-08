@@ -17,7 +17,7 @@ static void testHello() {
   checkResponse(response,
       "{\"v\":1,\"id\":1,\"ok\":true,\"op\":\"hello\",\"device\":\"Wingie2\","
       "\"firmware\":\"dev\","
-      "\"capabilities\":[\"settings\",\"ratio_mode\",\"cave_config\",\"mpe\",\"speed_steps\",\"speed_modes\",\"resonator_modes\",\"looper_routing\",\"looper_state\",\"looper_level\",\"looper_window\",\"side_filter\",\"key_target\",\"gate_modes\",\"looper_reverse\",\"filter_target\",\"master_dynamics\"],"
+      "\"capabilities\":[\"settings\",\"ratio_mode\",\"cave_config\",\"mpe\",\"speed_steps\",\"speed_modes\",\"resonator_modes\",\"looper_routing\",\"looper_state\",\"looper_level\",\"looper_window\",\"side_filter\",\"key_target\",\"gate_modes\",\"looper_reverse\",\"filter_target\",\"master_dynamics\",\"resonator_env\"],"
       "\"config_schema\":6,\"transport\":{\"baud\":115200,\"max_frame\":1024}}");
 
   JsonResponse longFirmware;
@@ -292,6 +292,31 @@ static void testOverflowInvalidatesMidEncode() {
   assert(response.length < 6 + wingie_serial::kMaxFrameBytes);
 }
 
+static void testEnv() {
+  EnvSnapshot snapshot;
+  for (int ch = 0; ch < 2; ch++)
+    for (int field = 0; field < wingie_env::kFieldCount; field++)
+      snapshot.values[ch][field] = wingie_env::kSpecs[field].defaultValue;
+  snapshot.values[1][wingie_env::kOn] = 1.0f;
+  snapshot.values[1][wingie_env::kRelease] = 2.5f;
+  JsonResponse response;
+  encodeEnv(response, 7, snapshot);
+  checkResponse(response,
+      "{\"v\":1,\"id\":7,\"ok\":true,\"op\":\"get_env\","
+      "\"left\":{\"env_on\":0,\"env_a\":0.005,\"env_d\":0.3,\"env_s\":1,\"env_r\":1,\"env_t\":2,\"env_th\":-40},"
+      "\"right\":{\"env_on\":1,\"env_a\":0.005,\"env_d\":0.3,\"env_s\":1,\"env_r\":2.5,\"env_t\":2,\"env_th\":-40},"
+      "\"limits\":{\"env_on\":[0,1,1],\"env_a\":[0.001,10,0.001],\"env_d\":[0.001,10,0.001],"
+      "\"env_s\":[0,1,0.01],\"env_r\":[0.001,10,0.001],\"env_t\":[0,2,1],\"env_th\":[-90,0,1]}}");
+}
+
+static void testEnvLevel() {
+  const EnvMeter meters[2] = {{-63.94f, false, false, 0.0f}, {-120.0f, true, true, 0.5f}};
+  JsonResponse response;
+  encodeEnvLevel(response, 9, meters);
+  checkResponse(response,
+      "{\"v\":1,\"id\":9,\"ok\":true,\"op\":\"env_level\",\"e\":[[-63.9,0,0,0.000],[-120.0,1,1,0.500]]}");
+}
+
 static void testLoopMonitor() {
   LoopStatusSnapshot status = {};
   status.ms = 1234;
@@ -311,15 +336,15 @@ static void testLoopMonitor() {
   status.levels[2][0] = 0xff; status.levels[2][1] = 0x10;
   status.levels[3][0] = 0x0a; status.levels[3][1] = 0xab;
   status.side[0] = {2, 86016, 4321, 86016, 1.0f, 0.5f, true, 0.8f, 2, 2, 11, 17480, 250, 7, 1, -1, 48, 0x011,
-                    0.25f, 4.5f, 0.8f, 0.5f, true, false, 0.125f, 0.75f, 2, 1234.4f, 0.35f, 1, 1};
+                    0.25f, 4.5f, 0.8f, 0.5f, true, false, 0.125f, 0.75f, 2, 1234.4f, 0.35f, 1, 1, 2, 250, true, false};
   status.side[1].speed = 2.0f;
   JsonResponse statusResponse;
   encodeLoopStatus(statusResponse, 5, status);
   checkResponse(statusResponse,
       "{\"v\":1,\"id\":5,\"ok\":true,\"op\":\"loop_status\",\"ms\":1234,\"fps\":4900,\"mono\":1,\"latch\":2,\"live\":1,"
       "\"t\":[0.0825,0.9900],\"g\":[0.2475,0.8250],\"sides\":["
-      "{\"a\":[2,86016,4321,86016,1.000,0.500,1,0.800,2,1,0,0.1250,0.7500],\"n\":[2,11,17480,250,7],\"m\":1,\"o\":-1,\"p\":48,\"k\":17,\"x\":[0.250,4.500,0.800,0.500],\"f\":[2,1234,0.35,1],\"kt\":1},"
-      "{\"a\":[0,0,0,0,2.000,0.000,0,0.000,0,0,0,0.0000,0.0000],\"n\":[0,0,0,0,0],\"m\":0,\"o\":0,\"p\":0,\"k\":0,\"x\":[0.000,0.000,0.000,0.000],\"f\":[0,0,0.00,0],\"kt\":0}],"
+      "{\"a\":[2,86016,4321,86016,1.000,0.500,1,0.800,2,1,0,0.1250,0.7500],\"n\":[2,11,17480,250,7],\"m\":1,\"o\":-1,\"p\":48,\"k\":17,\"x\":[0.250,4.500,0.800,0.500],\"f\":[2,1234,0.35,1],\"kt\":1,\"r\":[2,250,1,0]},"
+      "{\"a\":[0,0,0,0,2.000,0.000,0,0.000,0,0,0,0.0000,0.0000],\"n\":[0,0,0,0,0],\"m\":0,\"o\":0,\"p\":0,\"k\":0,\"x\":[0.000,0.000,0.000,0.000],\"f\":[0,0,0.00,0],\"kt\":0,\"r\":[0,0,0,0]}],"
       "\"md\":[0,-20,1,0,5,200,0],\"mono_active\":1,\"src\":\"line\",\"lv\":[\"00f0\",\"0102\",\"ff10\",\"0aab\"]}");
 
   // Worst case status fits a frame: the widest values of each field (gate mode, filter
@@ -328,7 +353,7 @@ static void testLoopMonitor() {
     status.side[ch] = {3, 4294967295u, 4294967295u, 4294967295u, 2.0f, 1.0f, true, -1.0f, 2,
                        3, 65535, 4294967295u, 4294967295u, 4294967295u, 4, -2, 127, 4095,
                        -1.0f, 10.0f, -1.0f, -1.0f, true, 3, -1.0f, -1.0f, 3, 16000.0f, -1.0f,
-                       1, 2};
+                       1, 2, 2, 5000, true, true};
   }
   status.master = {1000, -40, 20, 12, 200, 2000, 300};
   status.ms = 4294967295u;
@@ -383,5 +408,7 @@ int main() {
   testResponseTooLargeFallback();
   testOverflowInvalidatesMidEncode();
   testLoopMonitor();
+  testEnv();
+  testEnvLevel();
   return 0;
 }

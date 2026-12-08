@@ -194,6 +194,9 @@ class WingieConfigHtmlTest(unittest.TestCase):
             for name in ("mode", "threshold", "pan"):
                 self.assertIn(f'param:{target}:{name}', self.source)
             self.assertIn(f'data-range-key="param:{target}:pan"', self.source)
+            for name in ("env_on", "env_a", "env_d", "env_s", "env_r", "env_t", "env_th"):
+                self.assertIn(f'data-value-key="param:{target}:{name}"', self.source)
+                self.assertIn(f'"param:{target}:{name}": {{target: "{target}", name: "{name}"', self.source)
         for name in (
             "a3_hz",
             "tuning",
@@ -445,6 +448,21 @@ class WingieConfigHtmlTest(unittest.TestCase):
         self.assertIsNotNone(reset_mock)
         self.assertIn('error: {code: "revision_conflict", field: "expected_revision"}', reset_mock.group(1))
 
+    def test_reads_resonator_envelope_through_get_env(self):
+        merge = re.search(
+            r"async function mergeEnvSettings\(settingsResponse\) \{(.*?)\n      \}",
+            self.source,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(merge)
+        block = merge.group(1)
+        self.assertIn("if (!state.envSupported) return settingsResponse;", block)
+        self.assertIn('await request("get_env")', block)
+        self.assertIn("applyParameterLimits(envResponse.limits);", block)
+        self.assertIn('hello.capabilities.includes("resonator_env")', self.source)
+        self.assertEqual(self.source.count('mergeEnvSettings(await request("get_settings"))'), 2)
+        self.assertIn('request.op === "get_env"', self.mock_source)
+
     def test_mock_matches_schema_six_without_events(self):
         self.assertIn("config_schema: 6", self.mock_source)
         for operation in (
@@ -529,7 +547,7 @@ class WingieConfigHtmlTest(unittest.TestCase):
         self.assertIn("store.putBool", self.storage_source)
         self.assertIn('"mpe_enabled\\":%s', self.response_source)
         self.assertIn('"line_input_mono\\":%s', self.response_source)
-        self.assertIn('"capabilities\\\":[\\\"settings\\\",\\\"ratio_mode\\\",\\\"cave_config\\\",\\\"mpe\\\",\\\"speed_steps\\\",\\\"speed_modes\\\",\\\"resonator_modes\\\",\\\"looper_routing\\\",\\\"looper_state\\\",\\\"looper_level\\\",\\\"looper_window\\\",\\\"side_filter\\\",\\\"key_target\\\",\\\"gate_modes\\\",\\\"looper_reverse\\\",\\\"filter_target\\\",\\\"master_dynamics\\\"]', self.response_source)
+        self.assertIn('"capabilities\\\":[\\\"settings\\\",\\\"ratio_mode\\\",\\\"cave_config\\\",\\\"mpe\\\",\\\"speed_steps\\\",\\\"speed_modes\\\",\\\"resonator_modes\\\",\\\"looper_routing\\\",\\\"looper_state\\\",\\\"looper_level\\\",\\\"looper_window\\\",\\\"side_filter\\\",\\\"key_target\\\",\\\"gate_modes\\\",\\\"looper_reverse\\\",\\\"filter_target\\\",\\\"master_dynamics\\\",\\\"resonator_env\\\"]', self.response_source)
         self.assertIn('"config_schema\\":6', self.response_source)
         self.assertRegex(
             self.storage_source,

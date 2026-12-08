@@ -70,6 +70,14 @@
     return Number((min + steps * step).toFixed(decimalsFor(step)));
   }
 
+  // Resonator envelope: served by get_env, not get_settings (frame budget).
+  const envDefaults = {env_on: 0, env_a: 0.005, env_d: 0.3, env_s: 1, env_r: 1, env_t: 2, env_th: -40};
+  const env = {left: clone(envDefaults), right: clone(envDefaults)};
+  const envRanges = {
+    env_on: [0, 1, 1, true], env_a: [0.001, 10, 0.001, true], env_d: [0.001, 10, 0.001, true],
+    env_s: [0, 1, 0.01, true], env_r: [0.001, 10, 0.001, true], env_t: [0, 2, 1, true], env_th: [-90, 0, 1, true]
+  };
+
   const parameterRanges = {
     left: {
       mode: [0, 18, 1, true], mix: [0, 1, 0.001, false], decay: [0.1, 10, 0.01, false],
@@ -94,6 +102,7 @@
   };
 
   function parameterSpec(target, name) {
+    if ((target === "left" || target === "right") && envRanges[name]) return envRanges[name];
     return parameterRanges[target] && parameterRanges[target][name];
   }
 
@@ -123,6 +132,7 @@
     const value = canonicalize(request.value, spec[0], spec[1], spec[2]);
     const previousTuning = settings.shared.tuning;
     if (request.target === "shared" && request.name.startsWith("midi_")) settings.shared.midi[request.name.slice(5)] = value;
+    else if (envRanges[request.name]) env[request.target][request.name] = value;
     else settings[request.target][request.name] = value;
     settings.source = "web";
     if (spec[3]) settingsDirty = true;
@@ -144,7 +154,7 @@
     const failed = failIfRequested(request);
     if (failed) return failed;
     if (request.op === "hello") {
-      return {v: 1, id: request.id, ok: true, op: "hello", device: "Wingie2", capabilities: ["ratio_mode", "cave_config", "settings", "mpe"], config_schema: 6, transport: {baud: 115200, max_frame: 1024}};
+      return {v: 1, id: request.id, ok: true, op: "hello", device: "Wingie2", capabilities: legacyFirmware ? ["ratio_mode", "cave_config", "settings", "mpe"] : ["ratio_mode", "cave_config", "settings", "mpe", "resonator_env"], config_schema: 6, transport: {baud: 115200, max_frame: 1024}};
     }
     if (request.op === "get_settings") {
       const dirtyAll = settingsDirty || ratioDirty ||
@@ -152,6 +162,11 @@
       const response = {v: 1, id: request.id, ok: true, op: "get_settings", source: settings.source, dirty: settingsDirty, dirty_all: dirtyAll, left: clone(settings.left), right: clone(settings.right), shared: clone(settings.shared)};
       if (!legacyFirmware) response.limits = buildLimits();
       return response;
+    }
+    if (request.op === "get_env") {
+      const limits = {};
+      for (const [name, spec] of Object.entries(envRanges)) limits[name] = [spec[0], spec[1], spec[2]];
+      return {v: 1, id: request.id, ok: true, op: "get_env", left: clone(env.left), right: clone(env.right), limits};
     }
     if (request.op === "get") {
       return {v: 1, id: request.id, ok: true, op: "get", profile: {ratios: ratios.slice(), revision: ratioRevision, dirty: ratioDirty}, factory_profile: {ratios: factoryRatios.slice()}, limits: {min: 0.125, max: 32, step: 0.001, frequency_min: 16, frequency_max: 16000}};

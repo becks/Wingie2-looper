@@ -4,7 +4,8 @@ void apply_note_profiles_to_dsp();
 void set_alt_tuning(int index, bool persist_backup);
 void release_note(byte channel, byte pitch);
 
-// MIDI notes held on each side's conventional channels, for the looper gate.
+// MIDI notes held on each side's conventional channels, for the looper gate
+// and the resonator envelope.
 uint32_t midiGateNotes[2][4] = {};
 
 void midiGateNote(byte ch, byte pitch, bool on) {
@@ -12,13 +13,13 @@ void midiGateNote(byte ch, byte pitch, bool on) {
   const uint32_t bit = 1u << (pitch & 31);
   if (on) {
     word |= bit;
-    dsp.looperGateNote(ch, wingie_loop::kGateMidi, true);
+    gate_note(ch, wingie_loop::kGateMidi, true);
     return;
   }
   if (!(word & bit)) return;
   word &= ~bit;
   const uint32_t *notes = midiGateNotes[ch];
-  if (!(notes[0] | notes[1] | notes[2] | notes[3])) dsp.looperGateNote(ch, wingie_loop::kGateMidi, false);
+  if (!(notes[0] | notes[1] | notes[2] | notes[3])) gate_note(ch, wingie_loop::kGateMidi, false);
 }
 
 void handleNoteOn (byte channel, byte pitch, byte velocity) {

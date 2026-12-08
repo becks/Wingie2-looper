@@ -214,6 +214,30 @@ from the Loop Monitor's Pan slider (saved by holding both Mode buttons for 3 s o
 configuration page), or with MIDI CC 10 (MSB) / CC 42 (LSB) on that side's channel (the Both channel moves both sides;
 CC 10 = 64 is the center). A pan received over MIDI is also kept by the next Save.
 
+## Resonator envelope
+
+Each side can put an ADSR envelope on its resonator (wet) output, so the resonator sounds only
+while you play: the keys and notes that play the side open it — panel keys (not in Cave mode, where
+they edit mutes), MIDI notes on the side's channel, MPE notes assigned to the side and replayed note
+loops — or the signal entering the side's resonator rising above the envelope threshold: the live
+input, or the audio loop's playback when the loop is before the resonator, so a recorded hit reopens
+it on every pass and the loop Level sets how far it goes past the threshold (Trigger: Keys, Input or
+Both, Both by default; Threshold −90 to 0 dBFS input peak, −40 by default, closing 6 dB lower; every new
+crossing restarts the attack and the release starts when the input falls back below). Every new note restarts the attack from the current level, the gate stays
+open while any note is held, and the release starts when the last one is let go. The dry signal is not affected.
+It is off by default (the wet signal passes unchanged). Set it on the
+[USB configuration page](#wingie2-usb-configuration): Resonator Envelope (Off/On), Attack, Decay and
+Release in seconds (0.001–10 s each) and Sustain level (0–1); the
+defaults (5 ms, 0.3 s, 1, 1 s) make it a simple attack/release envelope. The [Loop Monitor](#loop-monitor)
+has the same controls in each side's Envelope row (On, Keys/Input/Both, Thr, A, D, S, R), an input meter with the
+threshold (drag it) and a GATE lamp, and a graph of the shape whose handles can be dragged, with the
+envelope's level now. The values are saved with Save in
+the configuration page or by holding both Mode buttons for 3 s. The envelope runs at the audio block rate (1.45 ms) and is smoothed to the sample rate, so
+the shortest attack is about 2–3 ms. Over the serial protocol: `set_param` on `left`/`right` with
+`env_on`, `env_a`, `env_d`, `env_s`, `env_r`, `env_t` (0 keys, 1 input, 2 both), `env_th` (dB), `get_env` to read them back and `env_level` for the
+input meter to read them back; `hello` advertises
+`resonator_env`.
+
 ![Wingie2 Front Small](https://user-images.githubusercontent.com/4593629/158756306-aa6c1218-f6ec-44c0-8c54-b04b49531801.jpg)
 
 [**如何建立编程环境**](https://github.com/mengqimusic/Wingie2#中文)（适用于想更改或编写固件的人，如果只想重刷固件请见右侧 Releases）
@@ -283,7 +307,7 @@ not display or edit Mix, Decay, or Volume: those are runtime-only shared physica
 and are not written to flash.
 
 Save persists A3, Tuning, Pre/Post Clip Gain, all three MIDI channel routes, left/right Mode, Input
-Threshold and Pan, the MPE switch, line-input stereo/mono, the looper latch, live input during playback, the modes in the Mode button cycle, what each side's keys play (Keys Play), the shared Ratio profile, and all three Cave banks
+Threshold and Pan, the MPE switch, line-input stereo/mono, the looper latch, live input during playback, the modes in the Mode button cycle, what each side's keys play (Keys Play), each side's resonator envelope, the shared Ratio profile, and all three Cave banks
 for each channel, including frequency and mute. The shared Ratio profile's nine ratios are grouped into Voices 1/2/3, three ratios per
 voice; in Ratio polyphonic mode, the three voices use the ratios of Voices 1/2/3 respectively, and the
 “Copy Voice 1 to Voices 2&3” button copies Voice 1's ratios into the other two voices. Factory Ratio

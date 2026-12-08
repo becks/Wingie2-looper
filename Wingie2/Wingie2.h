@@ -73,10 +73,17 @@ class Wingie2
         void setMonoBass(int hz);
         void setLooperPost(int ch, bool on);
         void setLooperGateMode(int ch, int mode);
+        void setLooperRandomMode(int ch, int mode);
+        void setLooperRandomMs(int ch, float ms);
+        void looperRandomKick(int ch);
+        void setLooperRandomDirection(int ch, bool on);
         void setLooperWindow(int ch, int edge, float value);
         void setSideFilter(int ch, int type, float cutoff, float resonance);
         void setSideFilterTarget(int ch, int target);
         void looperGateNote(int ch, uint8_t source, bool on);
+        void setResonatorEnv(int ch, int field, float value);
+        void resonatorEnvNote(int ch, uint8_t source, bool on);
+        void resonatorEnvMeter(int ch, float& inputPeak, bool& inputAbove, bool& gate, float& level);
         bool takeLooperFilled(int ch);
         bool takeLooperWrapped(int ch);
         bool takeLooperProfile(uint32_t out[6]);

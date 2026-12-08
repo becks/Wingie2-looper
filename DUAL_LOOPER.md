@@ -142,6 +142,18 @@ the release. Entering one-shot or trigger waits for a key. Only playback is gate
 stays audible. Notes taken by MPE do not gate the loop. `hello` advertises `gate_modes`;
 older firmware takes `looper_gate` 0/1 only.
 
+The random playhead (`looper_random`, per side, 0 off, 1 trigger, 2 timed, with
+`looper_random_ms` 20–5000 ms for timed, default 250; Loop Monitor; runtime only, no MIDI CC)
+jumps the play position to a random frame of the window with the same fade as a gate restart.
+In trigger every key, note or replay that would restart the gate jumps instead, whether gate
+mode is on or off (with gate mode on it replaces the jump to the loop start); each Tap
+Sequencer step (String/Bar, advanced by the input) jumps too, without touching the gate. Timed jumps on
+its own every interval. Jumps happen in playback only; recording and overdub never move.
+With `looper_random_dir` 1 (per side, runtime only) each random jump also flips a coin for
+the direction: the side then plays its Reverse setting as set or inverted, from the next audio
+block, until the next jump; turning it off plays the set direction again. `loop_status`
+reports it per side as `r: [mode, ms, random direction, flipped]`.
+
 The playback window (`looper_start` and `looper_end`, per side, 0–1 of the recording in
 1/10000 steps, CC 90 and 91 in 1/127 steps, Loop Monitor or norns; runtime only) chooses the
 part of the recording that plays. It is not destructive: the whole recording stays in memory
@@ -261,7 +273,11 @@ hot state in locals, decodes stored frames only when the read position moves, an
 computes the speed step once per block. The engine header is compiled at `-O2` (the sketch
 default is `-Os`), and the plain and grain paths are separate template instances. With
 both sides overdubbing, measured averages are about 293k cycles per block in varispeed
-and 308–310k in pitch or stretch at 2× (budget 348k, glitches near 320k). Building with `-DLOOPER_PROFILE=1` (for example
+and 308–310k in pitch or stretch at 2× (budget 348k, glitches near 320k). The resonator
+envelope adds about 4.6k cycles per block (two per-sample smoothers in the Faust code; the
+ADSR itself runs once per block in `LooperDSP`): a per-sample Faust ADSR measured about 14k
+and cost a looper chunk pair of heap, so keep new per-sample Faust work and new Faust
+controls to a minimum. Building with `-DLOOPER_PROFILE=1` (for example
 `--build-property compiler.cpp.extra_flags=-DLOOPER_PROFILE=1`) prints a `LOOPER_PROF`
 line every two seconds with average and peak cycles per block, total and looper-only,
 against the budget.
@@ -276,12 +292,16 @@ arduino-cli compile --fqbn esp32:esp32:esp32 --libraries Libraries Wingie2
 ```
 
 The looper is not part of the Faust DSP: it is implemented in the C++ architecture
-through `LooperDSP`. The only looper-era change to `Wingie2.dsp` is the post-resonator
-pan (`pan0`/`pan1`). If `Wingie2.cpp` is regenerated with Faust, reapply the
-`looper_dsp.h` include, wrap `fDSP` after it is created, allocate the looper before
-`fAudio->start`, and restore the hand-written `Wingie2` methods declared in `Wingie2.h`:
-`setLooperControl`, `setLooperRetention`, `setLooperSpeed`, `setLooperSpeedMode`, `takeLooperFilled`, `takeLooperWrapped`,
-`takeLooperProfile`, `looperView`, `looperPeaks` and `readLevels`.
+through `LooperDSP`. The looper-era changes to `Wingie2.dsp` are the post-resonator
+pan (`pan0`/`pan1`) and the resonator envelope gain (`eg0`/`eg1`, written by `LooperDSP`).
+Regenerate with Faust 2.59.6 (the version of the committed output; later versions generate
+different code) and replace only the section between `BEGIN USER SECTION` and `END USER
+SECTION`, then restore the two hand patches inside it: `#include "esp_attr.h"` and
+`IRAM_ATTR` on `mydsp::compute`. Faust orders variables differently from run to run, so the
+diff of that section is large even for small changes. If the whole file is regenerated,
+also reapply the `looper_dsp.h` include, wrap `fDSP` after it is created, hand the `eg0`/`eg1`
+zones to `setEnvZones`, allocate the looper before `fAudio->start`, restore the watchdog
+pause in the audio task, and restore the hand-written `Wingie2` methods declared in `Wingie2.h`.
 
 A successful build is required before flashing. On the Wingie2, verify startup,
 bypass, two different loop lengths, automatic playback at the end of the buffer,

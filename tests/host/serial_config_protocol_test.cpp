@@ -93,6 +93,8 @@ static void testControlCountsCommand() {
 static void testLoopMonitorCommands() {
   Request status = parse("@{\"v\":1,\"id\":12,\"op\":\"loop_status\"}");
   assert(status.operation == kOperationLoopStatus);
+  assert(parse("@{\"v\":1,\"id\":13,\"op\":\"get_env\"}").operation == kOperationGetEnv);
+  assert(parse("@{\"v\":1,\"id\":14,\"op\":\"env_level\"}").operation == kOperationEnvLevel);
 
   Request wave = parse("@{\"v\":1,\"id\":13,\"op\":\"loop_wave\",\"side\":\"right\"}");
   assert(wave.operation == kOperationLoopWave);

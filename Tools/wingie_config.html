@@ -698,6 +698,45 @@
               </select>
               <span class="wg-help" data-i18n-zh="中间八度的 C = 循环原调；MIDI CC 95" data-i18n-en="C in the middle octave plays the loop as recorded; MIDI CC 95"></span>
             </div>
+            <div class="wg-field">
+              <label for="wg-left-env-on" data-i18n-zh="共鸣器包络" data-i18n-en="Resonator Envelope"></label>
+              <select id="wg-left-env-on" class="wg-select" data-value-key="param:left:env_on" disabled>
+                <option value="0" data-i18n-zh="关" data-i18n-en="Off"></option><option value="1" data-i18n-zh="开" data-i18n-en="On"></option>
+              </select>
+              <span class="wg-help" data-i18n-zh="按键与音符打开湿声 ADSR" data-i18n-en="Keys and notes open an ADSR on the wet signal"></span>
+            </div>
+            <div class="wg-field">
+              <label for="wg-left-env-t" data-i18n-zh="包络触发" data-i18n-en="Envelope Trigger"></label>
+              <select id="wg-left-env-t" class="wg-select" data-value-key="param:left:env_t" disabled>
+                <option value="0" data-i18n-zh="按键与音符" data-i18n-en="Keys and notes"></option><option value="1" data-i18n-zh="输入（阈值）" data-i18n-en="Input (threshold)"></option><option value="2" data-i18n-zh="两者" data-i18n-en="Both"></option>
+              </select>
+              <span class="wg-help" data-i18n-zh="输入超过包络阈值时打开" data-i18n-en="Input opens it above the envelope threshold"></span>
+            </div>
+            <div class="wg-field">
+              <label for="wg-left-env-th" data-i18n-zh="包络阈值 dB" data-i18n-en="Envelope Threshold dB"></label>
+              <input id="wg-left-env-th" class="wg-number" data-value-key="param:left:env_th" type="text" inputmode="decimal" disabled>
+              <span class="wg-help" data-i18n-zh="-90 到 0 dBFS" data-i18n-en="-90 to 0 dBFS input peak"></span>
+            </div>
+            <div class="wg-field">
+              <label for="wg-left-env-a" data-i18n-zh="起音" data-i18n-en="Attack"></label>
+              <input id="wg-left-env-a" class="wg-number" data-value-key="param:left:env_a" type="text" inputmode="decimal" disabled>
+              <span class="wg-help" data-i18n-zh="秒" data-i18n-en="seconds"></span>
+            </div>
+            <div class="wg-field">
+              <label for="wg-left-env-d" data-i18n-zh="衰减" data-i18n-en="Decay"></label>
+              <input id="wg-left-env-d" class="wg-number" data-value-key="param:left:env_d" type="text" inputmode="decimal" disabled>
+              <span class="wg-help" data-i18n-zh="秒" data-i18n-en="seconds"></span>
+            </div>
+            <div class="wg-field">
+              <label for="wg-left-env-s" data-i18n-zh="延音电平" data-i18n-en="Sustain"></label>
+              <input id="wg-left-env-s" class="wg-number" data-value-key="param:left:env_s" type="text" inputmode="decimal" disabled>
+              <span class="wg-help" data-i18n-zh="0–1" data-i18n-en="0–1"></span>
+            </div>
+            <div class="wg-field">
+              <label for="wg-left-env-r" data-i18n-zh="释音" data-i18n-en="Release"></label>
+              <input id="wg-left-env-r" class="wg-number" data-value-key="param:left:env_r" type="text" inputmode="decimal" disabled>
+              <span class="wg-help" data-i18n-zh="秒" data-i18n-en="seconds"></span>
+            </div>
           </div>
           <div class="wg-divider"></div>
           <div class="wg-bank-head">
@@ -739,6 +778,45 @@
                 <option value="0" data-i18n-zh="共鸣器" data-i18n-en="Resonator"></option><option value="1" data-i18n-zh="循环（移调）" data-i18n-en="Loop (transpose)"></option><option value="2" data-i18n-zh="两者" data-i18n-en="Both"></option>
               </select>
               <span class="wg-help" data-i18n-zh="中间八度的 C = 循环原调；MIDI CC 95" data-i18n-en="C in the middle octave plays the loop as recorded; MIDI CC 95"></span>
+            </div>
+            <div class="wg-field">
+              <label for="wg-right-env-on" data-i18n-zh="共鸣器包络" data-i18n-en="Resonator Envelope"></label>
+              <select id="wg-right-env-on" class="wg-select" data-value-key="param:right:env_on" disabled>
+                <option value="0" data-i18n-zh="关" data-i18n-en="Off"></option><option value="1" data-i18n-zh="开" data-i18n-en="On"></option>
+              </select>
+              <span class="wg-help" data-i18n-zh="按键与音符打开湿声 ADSR" data-i18n-en="Keys and notes open an ADSR on the wet signal"></span>
+            </div>
+            <div class="wg-field">
+              <label for="wg-right-env-t" data-i18n-zh="包络触发" data-i18n-en="Envelope Trigger"></label>
+              <select id="wg-right-env-t" class="wg-select" data-value-key="param:right:env_t" disabled>
+                <option value="0" data-i18n-zh="按键与音符" data-i18n-en="Keys and notes"></option><option value="1" data-i18n-zh="输入（阈值）" data-i18n-en="Input (threshold)"></option><option value="2" data-i18n-zh="两者" data-i18n-en="Both"></option>
+              </select>
+              <span class="wg-help" data-i18n-zh="输入超过包络阈值时打开" data-i18n-en="Input opens it above the envelope threshold"></span>
+            </div>
+            <div class="wg-field">
+              <label for="wg-right-env-th" data-i18n-zh="包络阈值 dB" data-i18n-en="Envelope Threshold dB"></label>
+              <input id="wg-right-env-th" class="wg-number" data-value-key="param:right:env_th" type="text" inputmode="decimal" disabled>
+              <span class="wg-help" data-i18n-zh="-90 到 0 dBFS" data-i18n-en="-90 to 0 dBFS input peak"></span>
+            </div>
+            <div class="wg-field">
+              <label for="wg-right-env-a" data-i18n-zh="起音" data-i18n-en="Attack"></label>
+              <input id="wg-right-env-a" class="wg-number" data-value-key="param:right:env_a" type="text" inputmode="decimal" disabled>
+              <span class="wg-help" data-i18n-zh="秒" data-i18n-en="seconds"></span>
+            </div>
+            <div class="wg-field">
+              <label for="wg-right-env-d" data-i18n-zh="衰减" data-i18n-en="Decay"></label>
+              <input id="wg-right-env-d" class="wg-number" data-value-key="param:right:env_d" type="text" inputmode="decimal" disabled>
+              <span class="wg-help" data-i18n-zh="秒" data-i18n-en="seconds"></span>
+            </div>
+            <div class="wg-field">
+              <label for="wg-right-env-s" data-i18n-zh="延音电平" data-i18n-en="Sustain"></label>
+              <input id="wg-right-env-s" class="wg-number" data-value-key="param:right:env_s" type="text" inputmode="decimal" disabled>
+              <span class="wg-help" data-i18n-zh="0–1" data-i18n-en="0–1"></span>
+            </div>
+            <div class="wg-field">
+              <label for="wg-right-env-r" data-i18n-zh="释音" data-i18n-en="Release"></label>
+              <input id="wg-right-env-r" class="wg-number" data-value-key="param:right:env_r" type="text" inputmode="decimal" disabled>
+              <span class="wg-help" data-i18n-zh="秒" data-i18n-en="seconds"></span>
             </div>
           </div>
           <div class="wg-divider"></div>
@@ -842,10 +920,24 @@
         "param:left:threshold": {target: "left", name: "threshold", path: ["left", "threshold"], min: 0.0825, max: 0.99, step: 0.0825},
         "param:left:pan": {target: "left", name: "pan", path: ["left", "pan"], min: 0, max: 1, step: 0.01},
         "param:left:key_target": {target: "left", name: "key_target", path: ["left", "key_target"], min: 0, max: 2, step: 1, immediate: true},
+        "param:left:env_on": {target: "left", name: "env_on", path: ["left", "env_on"], min: 0, max: 1, step: 1, immediate: true},
+        "param:left:env_a": {target: "left", name: "env_a", path: ["left", "env_a"], min: 0.001, max: 10, step: 0.001},
+        "param:left:env_d": {target: "left", name: "env_d", path: ["left", "env_d"], min: 0.001, max: 10, step: 0.001},
+        "param:left:env_s": {target: "left", name: "env_s", path: ["left", "env_s"], min: 0, max: 1, step: 0.01},
+        "param:left:env_r": {target: "left", name: "env_r", path: ["left", "env_r"], min: 0.001, max: 10, step: 0.001},
+        "param:left:env_t": {target: "left", name: "env_t", path: ["left", "env_t"], min: 0, max: 2, step: 1, immediate: true},
+        "param:left:env_th": {target: "left", name: "env_th", path: ["left", "env_th"], min: -90, max: 0, step: 1},
         "param:right:mode": {target: "right", name: "mode", path: ["right", "mode"], min: 0, max: 4, step: 1, immediate: true},
         "param:right:threshold": {target: "right", name: "threshold", path: ["right", "threshold"], min: 0.0825, max: 0.99, step: 0.0825},
         "param:right:pan": {target: "right", name: "pan", path: ["right", "pan"], min: 0, max: 1, step: 0.01},
         "param:right:key_target": {target: "right", name: "key_target", path: ["right", "key_target"], min: 0, max: 2, step: 1, immediate: true},
+        "param:right:env_on": {target: "right", name: "env_on", path: ["right", "env_on"], min: 0, max: 1, step: 1, immediate: true},
+        "param:right:env_a": {target: "right", name: "env_a", path: ["right", "env_a"], min: 0.001, max: 10, step: 0.001},
+        "param:right:env_d": {target: "right", name: "env_d", path: ["right", "env_d"], min: 0.001, max: 10, step: 0.001},
+        "param:right:env_s": {target: "right", name: "env_s", path: ["right", "env_s"], min: 0, max: 1, step: 0.01},
+        "param:right:env_r": {target: "right", name: "env_r", path: ["right", "env_r"], min: 0.001, max: 10, step: 0.001},
+        "param:right:env_t": {target: "right", name: "env_t", path: ["right", "env_t"], min: 0, max: 2, step: 1, immediate: true},
+        "param:right:env_th": {target: "right", name: "env_th", path: ["right", "env_th"], min: -90, max: 0, step: 1},
         "param:shared:a3_hz": {target: "shared", name: "a3_hz", path: ["shared", "a3_hz"], min: 358.08, max: 521.91, step: 0.01},
         "param:shared:tuning": {target: "shared", name: "tuning", path: ["shared", "tuning"], min: -1, max: 7, step: 1, immediate: true},
         "param:shared:pre_clip_gain": {target: "shared", name: "pre_clip_gain", path: ["shared", "pre_clip_gain"], min: 0.0825, max: 0.99, step: 0.0825},
@@ -890,6 +982,7 @@
         pollPromise: null,
         pollError: null,
         lightPolling: true,
+        envSupported: false,
         connectionEpoch: 0,
         language: localStorage.getItem("wg-lang") || (navigator.language && navigator.language.indexOf("zh") === 0 ? "zh" : "en"),
         alertMessage: null,
@@ -1110,6 +1203,8 @@
           state.readLoop = readSerialLoop();
           const hello = await helloWhenReady();
           if (hello.device !== "Wingie2" || Number(hello.config_schema) !== 6) throw new Error(languageText("需要 Wingie2 配置 schema 6 固件。", "Wingie2 config schema 6 firmware is required."));
+          // Firmware with the resonator envelope answers get_env (get_settings has no room for it).
+          state.envSupported = Array.isArray(hello.capabilities) && hello.capabilities.includes("resonator_env");
           state.connected = true;
           await refreshAll(false);
           startPolling();
@@ -1212,6 +1307,15 @@
         }
       }
 
+      // Adds each side's env_* values from get_env to a get_settings response.
+      async function mergeEnvSettings(settingsResponse) {
+        if (!state.envSupported) return settingsResponse;
+        const envResponse = await request("get_env");
+        applyParameterLimits(envResponse.limits);
+        for (const side of sides) Object.assign(settingsResponse[side], envResponse[side]);
+        return settingsResponse;
+      }
+
       function normalizeSettings(response) {
         applyParameterLimits(response.limits);
         return {
@@ -1303,7 +1407,7 @@
       }
 
       async function readFullSnapshot() {
-        const settingsResponse = await request("get_settings");
+        const settingsResponse = await mergeEnvSettings(await request("get_settings"));
         const ratioResponse = await request("get");
         const caveResponses = await readCaveResponses();
         return {
@@ -1411,7 +1515,7 @@
             state.lightPolling = false;
             fallback = true;
           } else {
-            const settingsResponse = await request("get_settings");
+            const settingsResponse = await mergeEnvSettings(await request("get_settings"));
             let ratioSnapshot = null;
             if (state.ratio && Number(statusResponse.profile_revision) !== state.ratio.revision) {
               ratioSnapshot = normalizeRatio(await request("get"));

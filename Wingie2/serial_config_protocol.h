@@ -32,7 +32,9 @@ enum Operation {
   kOperationGetControls,
   kOperationLoopStatus,
   kOperationLoopWave,
-  kOperationLoopNotes
+  kOperationLoopNotes,
+  kOperationGetEnv,
+  kOperationEnvLevel
 };
 
 enum ParseErrorCode {
@@ -199,6 +201,8 @@ inline Operation operationFromString(const char *value) {
   if (strcmp(value, "loop_status") == 0) return kOperationLoopStatus;
   if (strcmp(value, "loop_wave") == 0) return kOperationLoopWave;
   if (strcmp(value, "loop_notes") == 0) return kOperationLoopNotes;
+  if (strcmp(value, "get_env") == 0) return kOperationGetEnv;
+  if (strcmp(value, "env_level") == 0) return kOperationEnvLevel;
   return kOperationInvalid;
 }
 

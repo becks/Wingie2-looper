@@ -351,11 +351,47 @@ bool applyScalarParameter(const wingie_serial::Request &request, float &canonica
       return true;
     }
 
+    // Random playhead (dual_looper.h): 0 off, 1 trigger (keys and notes jump to a random
+    // point), 2 timed (jumps every looper_random_ms). Runtime only, like the gate.
+    if (strcmp(request.name, "looper_random") == 0) {
+      int mode;
+      if (!quantizeIntegerParameter(request.value, wingie_loop::kRandomOff, wingie_loop::kRandomModeCount - 1, mode))
+        return false;
+      dsp.setLooperRandomMode(ch, mode);
+      canonical = mode;
+      return true;
+    }
+    // Random direction: each random jump also picks forward or reverse (0 off, 1 on).
+    if (strcmp(request.name, "looper_random_dir") == 0) {
+      int on;
+      if (!quantizeIntegerParameter(request.value, 0, 1, on)) return false;
+      dsp.setLooperRandomDirection(ch, on);
+      canonical = on;
+      return true;
+    }
+    if (strcmp(request.name, "looper_random_ms") == 0) {
+      if (!quantizeParameter(request.value, wingie_loop::kRandomMsMin, wingie_loop::kRandomMsMax, 1.0f, canonical))
+        return false;
+      dsp.setLooperRandomMs(ch, canonical);
+      return true;
+    }
+
     if (strcmp(request.name, "pan") == 0) {
       if (!quantizeParameter(request.value, wingie_config::kPanMin, wingie_config::kPanMax,
                              wingie_config::kPanStep, canonical))
         return false;
       set_pan(ch, canonical);
+      return true;
+    }
+
+    // Resonator envelope (resonator_env.h): env_on, env_attack, env_decay,
+    // env_sustain, env_release. Saved.
+    const int envField = wingie_env::fieldForName(request.name);
+    if (envField >= 0) {
+      const wingie_env::Spec &spec = wingie_env::kSpecs[envField];
+      if (!quantizeParameter(request.value, spec.min, spec.max, spec.step, canonical)) return false;
+      set_env_param(ch, envField, canonical);
+      canonical = envSettings[ch][envField];
       return true;
     }
 
@@ -572,6 +608,31 @@ void sendParameterResponse(uint32_t id, float value, bool cavesChanged) {
   sendJson(response);
 }
 
+void sendEnv(uint32_t id) {
+  wingie_serial::EnvSnapshot snapshot;
+  for (byte ch = 0; ch < 2; ch++)
+    for (int field = 0; field < wingie_env::kFieldCount; field++) snapshot.values[ch][field] = envSettings[ch][field];
+  wingie_serial::JsonResponse response;
+  wingie_serial::encodeEnv(response, id, snapshot);
+  sendJson(response);
+}
+
+void sendEnvLevel(uint32_t id) {
+  wingie_serial::EnvMeter meters[2];
+  for (byte ch = 0; ch < 2; ch++) {
+    float peak = 0.0f, level = 0.0f;
+    bool above = false, gate = false;
+    dsp.resonatorEnvMeter(ch, peak, above, gate, level);
+    meters[ch].inputDb = peak > 1e-6f ? 20.0f * log10f(peak) : -120.0f;
+    meters[ch].inputAbove = above;
+    meters[ch].gate = gate;
+    meters[ch].level = level;
+  }
+  wingie_serial::JsonResponse response;
+  wingie_serial::encodeEnvLevel(response, id, meters);
+  sendJson(response);
+}
+
 void sendHello(uint32_t id) {
   wingie_serial::JsonResponse response;
   wingie_serial::encodeHello(response, id, WINGIE_FW_VERSION);
@@ -682,6 +743,10 @@ void sendLoopStatus(uint32_t id) {
     side.speedMode = view.speedMode;
     side.post = view.post;
     side.gate = view.gate;
+    side.random = view.random;
+    side.randomMs = (int)lroundf(view.randomMs);
+    side.randomDirection = view.randomDirection;
+    side.flipped = view.flipped;
     side.start = view.start;
     side.end = view.end;
     side.filterType = view.filterType;
@@ -776,6 +841,12 @@ void processSerialConfigFrame() {
       return;
     case wingie_serial::kOperationGetSettings:
       sendSettings(request.id);
+      return;
+    case wingie_serial::kOperationGetEnv:
+      sendEnv(request.id);
+      return;
+    case wingie_serial::kOperationEnvLevel:
+      sendEnvLevel(request.id);
       return;
     case wingie_serial::kOperationStatus:
       sendStatus(request.id);
