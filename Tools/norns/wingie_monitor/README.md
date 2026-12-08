@@ -101,14 +101,15 @@ only the loop's playback; needs v4.30-duallooper.15), reverse (needs v4.30-duall
 (pre/post the resonator), and the shared live input, looper
 latch and line input mono/stereo, and the master low cut and compressor (low cut off or
 20–1000 Hz, threshold, ratio, makeup, attack, release; computed by the codec on the whole
-output; runtime only; needs firmware with `master_dynamics`) and mono bass (off or 40–300 Hz:
+output; runtime only; needs v4.30-duallooper.15) and mono bass (off or 40–300 Hz:
 below it left and right are summed to the centre; runtime only). Line input
 mono/stereo is applied at once but kept over power-off only after a Save (configuration page,
 or both Mode buttons held for 3 s); the other rows behave like their MIDI CCs (runtime only,
 except the latch and live input, saved like the other settings). A value just sent is shown
 straight away and the polled state takes over after 0.6 s.
 
-Cross-feedback has no serial command: use MIDI CC 84. Reverse needs v4.30-duallooper.14 or
+The resonator envelope (v4.30-duallooper.16) is not in the mod yet: set it from the Loop
+Monitor or the configuration page. Cross-feedback has no serial command: use MIDI CC 84. Reverse needs v4.30-duallooper.14 or
 later (before it, use the panel's B or MIDI CC 85).
 
 ## MIDI controller (PARAMS)

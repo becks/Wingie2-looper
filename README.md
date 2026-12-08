@@ -235,8 +235,7 @@ envelope's level now. The values are saved with Save in
 the configuration page or by holding both Mode buttons for 3 s. The envelope runs at the audio block rate (1.45 ms) and is smoothed to the sample rate, so
 the shortest attack is about 2–3 ms. Over the serial protocol: `set_param` on `left`/`right` with
 `env_on`, `env_a`, `env_d`, `env_s`, `env_r`, `env_t` (0 keys, 1 input, 2 both), `env_th` (dB), `get_env` to read them back and `env_level` for the
-input meter to read them back; `hello` advertises
-`resonator_env`.
+input meter; `hello` advertises `resonator_env`. Requires v4.30-duallooper.16 or later.
 
 ![Wingie2 Front Small](https://user-images.githubusercontent.com/4593629/158756306-aa6c1218-f6ec-44c0-8c54-b04b49531801.jpg)
 

@@ -196,7 +196,7 @@ power-on): `master_low_cut` (0 off, else 20–1000 Hz, -3 dB point, 6 dB/octave)
 `comp_threshold` (−40–0 dBFS of the 10 ms RMS), `comp_ratio` (1 off, 2–20 for n:1),
 `comp_makeup` (0–12 dB, the DRC's static-curve offset), `comp_attack` (1–200 ms, gain going
 down) and `comp_release` (10–2000 ms). `loop_status` reports them as `md` = [low cut,
-threshold, ratio, makeup, attack, release, mono bass]; `hello` advertises `master_dynamics`. The control
+threshold, ratio, makeup, attack, release, mono bass]; `hello` advertises `master_dynamics` (v4.30-duallooper.15 and later). The control
 task writes them to the codec over I2C (coefficients in `Wingie2/master_dynamics.h`, checked
 against the manual's examples in `tests/host/master_dynamics_test.cpp`). The codec cannot
 report the DRC's gain, so the Loop Monitor's Comp GR row estimates it from the output levels
