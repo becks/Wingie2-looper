@@ -31,6 +31,8 @@ local FILTER_TARGETS = {"all", "loop"}  -- set_param filter_target, MIDI CC 96
 local KEY_TARGETS = {"reson", "loop", "both"}
 -- Gate modes (firmware with gate_modes; older firmware has off/on).
 local GATE_MODES = {"off", "hold", "1shot", "trig"}
+local ENV_TRIGGERS = {"keys", "input", "both"}  -- set_param env_t
+local ENV_INTERVAL = 1.0      -- s between get_env reads (not in loop_status)
 local SIDE_NAMES = {"left", "right"}
 -- One LOOP page per loop (A, then B): its keys and encoders act on that loop.
 local PAGES = {"LOOP A", "LOOP B", "CTRL", "NOTES", "PANEL", "METERS", "SYS"}
@@ -61,10 +63,13 @@ local has_gate_modes = false  -- looper_gate 0-3 (off, hold, one-shot, trigger)
 local has_reverse = false     -- set_param looper_reverse
 local has_filter_target = false  -- set_param filter_target
 local has_master = false      -- master low cut and compressor in the codec
+local has_env = false         -- resonator envelope (env_*, get_env)
 
 -- device model
 local status = nil
 local status_at = 0
+local env = {}        -- get_env per side (1 left, 2 right), attached to status.sides[i].env
+local env_at = 0      -- time of the last get_env answer
 local sides = {
   {peaks = nil, wave_length = -1, wave_state = -1, wave_at = 0, wave_busy = false,
    notes = {}, notes_revision = -1, notes_busy = false},
@@ -163,6 +168,7 @@ local function hello()
       firmware = r.firmware or "?"
       has_state, has_window, has_filter, has_keys, has_gate_modes, has_reverse, has_filter_target, has_master =
         false, false, false, false, false, false, false, false
+      has_env, env_at = false, 0
       for _, c in ipairs(r.capabilities or {}) do
         if c == "looper_state" then has_state = true end
         if c == "looper_window" then has_window = true end
@@ -172,6 +178,7 @@ local function hello()
         if c == "looper_reverse" then has_reverse = true end
         if c == "filter_target" then has_filter_target = true end
         if c == "master_dynamics" then has_master = true end
+        if c == "resonator_env" then has_env = true end
       end
       say("")
       for _, s in ipairs(sides) do s.wave_length = -1 end
@@ -277,6 +284,9 @@ local function on_status(ok, r)
   status = r
   status_at = util.time()
   for i = 1, 2 do
+    if r.sides and r.sides[i] then r.sides[i].env = env[i] end
+  end
+  for i = 1, 2 do
     refresh_wave(i, status_at)
     refresh_notes(i)
   end
@@ -285,13 +295,30 @@ local function on_status(ok, r)
   return true
 end
 
+-- The envelope settings are not in loop_status: read them now and then.
+local function refresh_env()
+  request("get_env", {}, function(ok, r)
+    if not ok then return end
+    env[1], env[2] = r.left, r.right
+    env_at = util.time()
+    if status and status.sides then
+      for i = 1, 2 do
+        if status.sides[i] then status.sides[i].env = env[i] end
+      end
+      sync_params()
+    end
+  end)
+end
+
 local function poll()
   check_timeout()
   if dev and not connected and hello_at and util.time() >= hello_at then
     hello_at = nil
     hello()
   end
-  if not connected or queued("loop_status") then return end
+  if not connected then return end
+  if has_env and not queued("get_env") and util.time() - env_at >= ENV_INTERVAL then refresh_env() end
+  if queued("loop_status") then return end
   request("loop_status", {}, on_status)
 end
 
@@ -319,6 +346,7 @@ local function set_param(target, name, value)
   end
   request("set_param", {target = target, name = name, value = value}, function(ok, r)
     if not ok then say(name .. ": " .. tostring(r.error and r.error.code), 2) end
+    if name:sub(1, 4) == "env_" then env_at = 0 end
     poll()
   end)
 end
@@ -510,6 +538,18 @@ local function pct(v) return tostring(math.floor(v * 100 + 0.5)) end
 
 local current_window  -- defined after ROWS
 
+-- Envelope times (0.001-10 s): ms below a second; a step is about 1/8 octave,
+-- at least a millisecond, more when turned fast.
+local function env_time(v)
+  if v < 1 then return string.format("%dms", math.floor(v * 1000 + 0.5)) end
+  return string.format("%.2fs", v)
+end
+local function env_time_step(v, d)
+  local nv = math.floor(v * 2 ^ (d * math.abs(d) / 8) * 1000 + 0.5) / 1000
+  if nv == v then nv = v + (d > 0 and 0.001 or -0.001) end
+  return util.clamp(nv, 0.001, 10)
+end
+
 -- Window edge as seconds into the recording ("-" without a recording).
 local function window_label(v, side)
   local s = side_status(side)
@@ -596,6 +636,30 @@ local ROWS = {
    get = function(s) return s.a[10] or 0 end,
    show = function(v) return v == 1 and "post" or "pre" end,
    step = function(v, d) return d > 0 and 1 or 0 end},
+  -- resonator envelope (get_env); saved with the other settings after a Save
+  {label = "env", name = "env_on", env = true,
+   get = function(s) return s.env and s.env.env_on or 0 end, show = onoff,
+   step = function(v, d) return d > 0 and 1 or 0 end},
+  {label = "env trig", name = "env_t", env = true,
+   get = function(s) return s.env and s.env.env_t or 2 end,
+   show = function(v) return ENV_TRIGGERS[v + 1] or "?" end,
+   step = function(v, d) return util.clamp(v + d, 0, #ENV_TRIGGERS - 1) end},
+  {label = "env thr", name = "env_th", env = true,
+   get = function(s) return s.env and s.env.env_th or -40 end,
+   show = function(v) return string.format("%ddB", v) end,
+   step = function(v, d) return util.clamp(v + d, -90, 0) end},
+  {label = "env att", name = "env_a", env = true,
+   get = function(s) return s.env and s.env.env_a or 0.005 end, show = env_time,
+   step = function(v, d) return env_time_step(v, d) end},
+  {label = "env dec", name = "env_d", env = true,
+   get = function(s) return s.env and s.env.env_d or 0.3 end, show = env_time,
+   step = function(v, d) return env_time_step(v, d) end},
+  {label = "env sus", name = "env_s", env = true,
+   get = function(s) return s.env and s.env.env_s or 1 end, show = pct,
+   step = function(v, d) return util.clamp(math.floor(v * 100 + 0.5 + d) / 100, 0, 1) end},
+  {label = "env rel", name = "env_r", env = true,
+   get = function(s) return s.env and s.env.env_r or 1 end, show = env_time,
+   step = function(v, d) return env_time_step(v, d) end},
   {label = "live input", name = "looper_live_input", shared = true,
    get = function(st) return st.live or 0 end, show = onoff,
    step = function(v, d) return d > 0 and 1 or 0 end},
@@ -722,6 +786,10 @@ local function change_row(row, side, d)
     say("flash firmware with master_dynamics", 2)
     return
   end
+  if row.env and not has_env then
+    say("flash v4.30-duallooper.16 or later", 2)
+    return
+  end
   if row.reverse and not has_reverse then
     say("flash firmware with looper_reverse", 2)
     return
@@ -834,6 +902,24 @@ local SIDE_PARAMS = {
   {id = "looper_post", name = "loop post", kind = "binary", get = function(s) return s.a[10] end},
   {id = "looper_gate", name = "loop gate", kind = "option", options = GATE_MODES,
    get = function(s) return s.a[11] end},
+  -- resonator envelope: the ids are the set_param names
+  {id = "env_on", name = "env", kind = "binary", get = function(s) return s.env and s.env.env_on end},
+  {id = "env_t", name = "env trigger", kind = "option", options = ENV_TRIGGERS, default = 3,
+   get = function(s) return s.env and s.env.env_t end},
+  {id = "env_th", name = "env threshold", kind = "control",
+   spec = function() return controlspec.new(-90, 0, "lin", 1, -40, "dB") end,
+   get = function(s) return s.env and s.env.env_th end},
+  {id = "env_a", name = "env attack", kind = "control",
+   spec = function() return controlspec.new(0.001, 10, "exp", 0.001, 0.005, "s") end,
+   get = function(s) return s.env and s.env.env_a end},
+  {id = "env_d", name = "env decay", kind = "control",
+   spec = function() return controlspec.new(0.001, 10, "exp", 0.001, 0.3, "s") end,
+   get = function(s) return s.env and s.env.env_d end},
+  {id = "env_s", name = "env sustain", kind = "control", spec = function() return unit_spec(1) end,
+   get = function(s) return s.env and s.env.env_s end},
+  {id = "env_r", name = "env release", kind = "control",
+   spec = function() return controlspec.new(0.001, 10, "exp", 0.001, 1, "s") end,
+   get = function(s) return s.env and s.env.env_r end},
 }
 
 local SHARED_PARAMS = {

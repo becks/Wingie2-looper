@@ -231,7 +231,7 @@ Release in seconds (0.001–10 s each) and Sustain level (0–1); the
 defaults (5 ms, 0.3 s, 1, 1 s) make it a simple attack/release envelope. The [Loop Monitor](#loop-monitor)
 has the same controls in each side's Envelope row (On, Keys/Input/Both, Thr, A, D, S, R), an input meter with the
 threshold (drag it) and a GATE lamp, and a graph of the shape whose handles can be dragged, with the
-envelope's level now. The values are saved with Save in
+envelope's level now; the norns mod has the same settings as CTRL rows and params. The values are saved with Save in
 the configuration page or by holding both Mode buttons for 3 s. The envelope runs at the audio block rate (1.45 ms) and is smoothed to the sample rate, so
 the shortest attack is about 2–3 ms. Over the serial protocol: `set_param` on `left`/`right` with
 `env_on`, `env_a`, `env_d`, `env_s`, `env_r`, `env_t` (0 keys, 1 input, 2 both), `env_th` (dB), `get_env` to read them back and `env_level` for the

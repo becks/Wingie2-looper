@@ -98,7 +98,9 @@ playback window (in seconds into the recording; 1/1000 of it per step, more when
 the edges never cross), the side filter (type off/LP/HP/BP, cutoff in Hz, a semitone per
 step, and resonance; needs v4.30-duallooper.13), filter on (all, or loop: the filter shapes
 only the loop's playback; needs v4.30-duallooper.15), reverse (needs v4.30-duallooper.14), position
-(pre/post the resonator), and the shared live input, looper
+(pre/post the resonator), the resonator envelope (env on/off, env trig keys/input/both,
+env thr in dB, env att/dec/rel in ms or s, env sus; needs v4.30-duallooper.16; kept over
+power-off after a Save, like the Loop Monitor's), and the shared live input, looper
 latch and line input mono/stereo, and the master low cut and compressor (low cut off or
 20–1000 Hz, threshold, ratio, makeup, attack, release; computed by the codec on the whole
 output; runtime only; needs v4.30-duallooper.15) and mono bass (off or 40–300 Hz:
@@ -108,8 +110,7 @@ or both Mode buttons held for 3 s); the other rows behave like their MIDI CCs (r
 except the latch and live input, saved like the other settings). A value just sent is shown
 straight away and the polled state takes over after 0.6 s.
 
-The resonator envelope (v4.30-duallooper.16) is not in the mod yet: set it from the Loop
-Monitor or the configuration page. Cross-feedback has no serial command: use MIDI CC 84. Reverse needs v4.30-duallooper.14 or
+Cross-feedback has no serial command: use MIDI CC 84. Reverse needs v4.30-duallooper.14 or
 later (before it, use the panel's B or MIDI CC 85).
 
 ## MIDI controller (PARAMS)
@@ -120,7 +121,7 @@ the group is there next to any script's own params; with the script, in its PARA
 
 | Params | Per side (A and B) | Shared |
 |---|---|---|
-| Sound | mode, keys play, volume, mix, decay, threshold, pan, filter, cutoff, resonance, filter on | pre clip gain, post clip gain, line in mono, master low cut, comp threshold, comp ratio, comp makeup, comp attack, comp release, mono bass |
+| Sound | mode, keys play, volume, mix, decay, threshold, pan, filter, cutoff, resonance, filter on, env, env trigger, env threshold, env attack, env decay, env sustain, env release | pre clip gain, post clip gain, line in mono, master low cut, comp threshold, comp ratio, comp makeup, comp attack, comp release, mono bass |
 | Looper | speed, speed mode, sos, loop level, loop start, loop end, loop reverse, loop post, loop gate | live input, latch |
 | Buttons | rec / dub, stop / play, clear | |
 

@@ -124,6 +124,10 @@ local sent, outbox = {}, {}
 local device = {
   mode = {0, 0}, volume = {0.25, 0.25}, sos = {0.8, 0.8}, post = {0, 0}, state = {0, 0},
   length = {0, 0}, pre_clip_gain = 0.495, live = 0, filter_target = {0, 0},
+  env = {
+    {env_on = 0, env_a = 0.005, env_d = 0.3, env_s = 1, env_r = 1, env_t = 2, env_th = -40},
+    {env_on = 0, env_a = 0.005, env_d = 0.3, env_s = 1, env_r = 1, env_t = 2, env_th = -40},
+  },
 }
 local SIDE = {left = 1, right = 2}
 local handler
@@ -137,7 +141,7 @@ serial = {
     if req.op == "hello" then
       answer.device = "Wingie2"
       answer.firmware = "test"
-      answer.capabilities = {"looper_state", "looper_window", "side_filter"}
+      answer.capabilities = {"looper_state", "looper_window", "side_filter", "resonator_env"}
     elseif req.op == "set_param" then
       local i = SIDE[req.target]
       if req.name == "looper_state" then
@@ -147,6 +151,8 @@ serial = {
         if req.value == 4 then device.state[i], device.length[i] = 0, 0 end
       elseif req.name == "looper_post" then
         device.post[i] = req.value
+      elseif req.name:sub(1, 4) == "env_" then
+        device.env[i][req.name] = req.value
       elseif req.target == "shared" then
         device[req.name == "looper_live_input" and "live" or req.name] = req.value
       else
@@ -169,6 +175,8 @@ serial = {
       end
       answer.lv = {"", "", "", ""}
       answer.md = {device.master_low_cut or 0, -20, device.comp_ratio or 1, 0, 5, 200, device.mono_bass or 0}
+    elseif req.op == "get_env" then
+      answer.left, answer.right = device.env[1], device.env[2]
     elseif req.op == "loop_notes" then
       answer.events, answer.count, answer.revision = {}, 0, 0
     elseif req.op == "loop_wave" then
@@ -242,6 +250,15 @@ params:set("wingie_pre_clip_gain", 0.66)
 flush()
 check(math.abs(device.pre_clip_gain - 0.66) < 1e-6, "shared pre clip gain")
 
+-- Envelope params: the ids are the set_param names, per side.
+params:set("wingie_env_on_b", 1)
+params:set("wingie_env_t_b", 2)
+params:set("wingie_env_a_b", 0.05)
+flush()
+check(device.env[2].env_on == 1 and device.env[2].env_t == 1, "env on and trigger input on side B")
+check(math.abs(device.env[2].env_a - 0.05) < 1e-6, "env attack on side B")
+check(device.env[1].env_on == 0, "side A envelope untouched")
+
 -- The panel moves a value: the next status moves the param, silently.
 now = now + 1
 device.volume[2] = 0.75
@@ -255,6 +272,14 @@ flush()
 check(math.abs(params:get("wingie_volume_b") - 0.75) < 1e-6, "volume B follows the Wingie2")
 check(count("set_param", "volume") == 1, "following the Wingie2 sends nothing back")
 check(count("set_param") == before + 1, "only the sos change was sent")
+-- The envelope follows get_env, read now and then (it is not in loop_status).
+device.env[1].env_r = 2.5
+now = now + 2
+params:set("wingie_sos_b", 0.4)
+flush(); flush(); flush()
+check(count("get_env") >= 1, "get_env polled")
+check(math.abs(params:get("wingie_env_r_a") - 2.5) < 1e-6, "env release A follows the Wingie2")
+check(count("set_param", "env_r") == 0, "following the envelope sends nothing back")
 
 -- Transport triggers: rec on an empty loop records, again closes it, clear empties it.
 now = now + 1
